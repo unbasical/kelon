@@ -141,16 +141,22 @@ func (mapper *pathMapper) generateMappings() error {
 	return nil
 }
 
-// compileMappingRegex compiles the regex used for the API Mapping based on the config, including Method and Query limitations
+// defaultMethods are the methods a mapping matches when it lists none.
+var defaultMethods = []string{"GET", "POST", "PUT", "DELETE", "PATCH"}
+
+// compileMappingRegex compiles the regex used for the API Mapping based on the config, including Method and Query limitations.
+// The request string it is matched against is "<METHOD>-<path>", so the method is anchored at the start and compared
+// as a whole word: a mapping for POST must not match GET.
 func compileMappingRegex(pathPrefix string, mapping *configs.APIMapping) (*regexp.Regexp, error) {
-	endpointsRegex := "[(GET)|(POST)|(PUT)|(DELETE)|(PATCH)]"
+	methods := defaultMethods
 	if len(mapping.Methods) > 0 {
-		anchoredMappings := make([]string, len(mapping.Methods))
-		for i, method := range mapping.Methods {
-			anchoredMappings[i] = fmt.Sprintf("(%s)", method)
-		}
-		endpointsRegex = strings.ToUpper(fmt.Sprintf("[%s]", strings.Join(anchoredMappings, "|")))
+		methods = mapping.Methods
 	}
+	quoted := make([]string, len(methods))
+	for i, method := range methods {
+		quoted[i] = regexp.QuoteMeta(strings.ToUpper(method))
+	}
+	endpointsRegex := fmt.Sprintf("^(?:%s)", strings.Join(quoted, "|"))
 
 	queriesRegex := ""
 	if len(mapping.Queries) > 0 {
