@@ -18,7 +18,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/unbasical/kelon/configs"
 	"github.com/unbasical/kelon/internal/pkg/core"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 type testConfiguration struct {

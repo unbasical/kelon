@@ -24,7 +24,7 @@ import (
 	"github.com/unbasical/kelon/pkg/telemetry"
 	"github.com/unbasical/kelon/pkg/translate"
 	"github.com/unbasical/kelon/pkg/watcher"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 type testConfiguration struct {

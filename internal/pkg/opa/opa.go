@@ -23,7 +23,7 @@ import (
 	"github.com/open-policy-agent/opa/v1/storage/inmem"
 	"github.com/pkg/errors"
 	"github.com/unbasical/kelon/pkg/constants/logging"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // OPA represents an instance of the policy engine.
