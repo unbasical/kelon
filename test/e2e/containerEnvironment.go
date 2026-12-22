@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/docker/go-connections/nat"
 	"github.com/pkg/errors"
 	tc "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -21,6 +20,8 @@ const (
 	ServiceMySQL ServiceID = "mysql"
 	// ServiceMongoDB represents a MongoDB instance
 	ServiceMongoDB ServiceID = "mongo"
+	// ServiceEnvoy represents an Envoy proxy instance
+	ServiceEnvoy ServiceID = "envoy"
 )
 
 // serviceFromString checks the provided string is a known ServiceID
@@ -32,6 +33,8 @@ func serviceFromString(value string) (ServiceID, error) {
 		return ServiceMySQL, nil
 	case string(ServicePostgreSQL):
 		return ServicePostgreSQL, nil
+	case string(ServiceEnvoy):
+		return ServiceEnvoy, nil
 	default:
 		return "", errors.Errorf("unknown service %s", value)
 	}
@@ -39,28 +42,31 @@ func serviceFromString(value string) (ServiceID, error) {
 
 // ContainerConfiguration configures e.g. wait strategies and ports for the container
 type ContainerConfiguration struct {
-	waitStrategies map[ServiceID]wait.Strategy
-	exposePorts    map[ServiceID][]string
+	waitStrategies  map[ServiceID]wait.Strategy
+	exposePorts     map[ServiceID][]string
+	hostAccessPorts map[ServiceID][]int
 }
 
 // ContainerEnvironment handles the container lifecycle for the E2E tests
 type ContainerEnvironment struct {
-	configured     bool
-	running        bool
-	container      map[ServiceID]tc.Container
-	waitStrategies map[ServiceID]wait.Strategy
-	portsToExpose  map[ServiceID][]string
-	exposedPorts   map[ServiceID]map[string]string
+	configured      bool
+	running         bool
+	container       map[ServiceID]tc.Container
+	waitStrategies  map[ServiceID]wait.Strategy
+	portsToExpose   map[ServiceID][]string
+	hostAccessPorts map[ServiceID][]int
+	exposedPorts    map[ServiceID]map[string]string
 }
 
 func newE2EEnvironment() *ContainerEnvironment {
 	return &ContainerEnvironment{
-		configured:     false,
-		running:        false,
-		container:      map[ServiceID]tc.Container{},
-		waitStrategies: map[ServiceID]wait.Strategy{},
-		portsToExpose:  map[ServiceID][]string{},
-		exposedPorts:   map[ServiceID]map[string]string{},
+		configured:      false,
+		running:         false,
+		container:       map[ServiceID]tc.Container{},
+		waitStrategies:  map[ServiceID]wait.Strategy{},
+		portsToExpose:   map[ServiceID][]string{},
+		hostAccessPorts: map[ServiceID][]int{},
+		exposedPorts:    map[ServiceID]map[string]string{},
 	}
 }
 
@@ -68,11 +74,12 @@ func newE2EEnvironment() *ContainerEnvironment {
 func (env *ContainerEnvironment) Configure(config ContainerConfiguration) {
 	env.waitStrategies = config.waitStrategies
 	env.portsToExpose = config.exposePorts
+	env.hostAccessPorts = config.hostAccessPorts
 
 	env.configured = true
 }
 
-// Start starts all required container for the E2E tests (PostgreSQL, MongoDB, MySql) and waits for them to be up
+// Start starts all required containers for the E2E tests (PostgreSQL, MySQL, MongoDB, Envoy) and waits for them to be up
 func (env *ContainerEnvironment) Start(ctx context.Context) error {
 	if env.running {
 		return nil
@@ -94,21 +101,14 @@ func (env *ContainerEnvironment) Start(ctx context.Context) error {
 			"POSTGRES_USER":     "You",
 			"POSTGRES_PASSWORD": "SuperSecure",
 		},
-		Mounts: []tc.ContainerMount{
+		Files: []tc.ContainerFile{
 			{
-				Source:   tc.GenericBindMountSource{HostPath: postgresMntPath},
-				Target:   "/docker-entrypoint-initdb.d/Init-Postgres.sql",
-				ReadOnly: false,
+				HostFilePath:      postgresMntPath,
+				ContainerFilePath: "/docker-entrypoint-initdb.d/Init-Postgres.sql",
+				FileMode:          0o644,
 			},
 		},
 	}
-	if strategy, ok := env.waitStrategies[ServicePostgreSQL]; ok {
-		postgres.WaitingFor = strategy
-	}
-	if ports, ok := env.portsToExpose[ServicePostgreSQL]; ok {
-		postgres.ExposedPorts = ports
-	}
-
 	if cErr := env.startContainer(ctx, &postgres, ServicePostgreSQL); cErr != nil {
 		return cErr
 	}
@@ -126,19 +126,13 @@ func (env *ContainerEnvironment) Start(ctx context.Context) error {
 			"MYSQL_PASSWORD":      "SuperSecure",
 			"MYSQL_ROOT_PASSWORD": "root-beats-everything",
 		},
-		Mounts: []tc.ContainerMount{
+		Files: []tc.ContainerFile{
 			{
-				Source:   tc.GenericBindMountSource{HostPath: mysqlMntPath},
-				Target:   "/docker-entrypoint-initdb.d/Init-MySql.sql",
-				ReadOnly: false,
+				HostFilePath:      mysqlMntPath,
+				ContainerFilePath: "/docker-entrypoint-initdb.d/Init-MySql.sql",
+				FileMode:          0o644,
 			},
 		},
-	}
-	if strategy, ok := env.waitStrategies[ServiceMySQL]; ok {
-		mysql.WaitingFor = strategy
-	}
-	if ports, ok := env.portsToExpose[ServiceMySQL]; ok {
-		mysql.ExposedPorts = ports
 	}
 	if cErr := env.startContainer(ctx, &mysql, ServiceMySQL); cErr != nil {
 		return cErr
@@ -156,21 +150,35 @@ func (env *ContainerEnvironment) Start(ctx context.Context) error {
 			"MONGO_INITDB_ROOT_PASSWORD": "RootPwd",
 			"MONGO_INITDB_DATABASE":      "appstore",
 		},
-		Mounts: []tc.ContainerMount{
+		Files: []tc.ContainerFile{
 			{
-				Source:   tc.GenericBindMountSource{HostPath: mongoMntPath},
-				Target:   "/docker-entrypoint-initdb.d/init-mongo.js",
-				ReadOnly: false,
+				HostFilePath:      mongoMntPath,
+				ContainerFilePath: "/docker-entrypoint-initdb.d/init-mongo.js",
+				FileMode:          0o644,
 			},
 		},
 	}
-	if strategy, ok := env.waitStrategies[ServiceMongoDB]; ok {
-		mongo.WaitingFor = strategy
-	}
-	if ports, ok := env.portsToExpose[ServiceMongoDB]; ok {
-		mongo.ExposedPorts = ports
-	}
 	if err := env.startContainer(ctx, &mongo, ServiceMongoDB); err != nil {
+		return err
+	}
+
+	// Start Envoy proxy configured to call Kelon's ext_authz v3 gRPC server on the host
+	envoyMntPath, err := filepath.Abs("./test_config/envoy.yaml")
+	if err != nil {
+		return err
+	}
+
+	envoy := tc.ContainerRequest{
+		Image: "docker.io/envoyproxy/envoy:v1.33-latest",
+		Files: []tc.ContainerFile{
+			{
+				HostFilePath:      envoyMntPath,
+				ContainerFilePath: "/etc/envoy/envoy.yaml",
+				FileMode:          0o644,
+			},
+		},
+	}
+	if err := env.startContainer(ctx, &envoy, ServiceEnvoy); err != nil {
 		return err
 	}
 
@@ -207,16 +215,26 @@ func (env *ContainerEnvironment) Port(ctx context.Context, service ServiceID, po
 		return "", errors.Errorf("unable to find service [%s]", service)
 	}
 
-	p, err := c.MappedPort(ctx, nat.Port(port))
+	p, err := c.MappedPort(ctx, port)
 	if err != nil {
 		return "", err
 	}
 
-	return strings.Split(string(p), "/")[0], nil
+	return strings.Split(p.String(), "/")[0], nil
 }
 
 // startContainer starts a single container and exposes requested ports
 func (env *ContainerEnvironment) startContainer(ctx context.Context, req *tc.ContainerRequest, name ServiceID) error {
+	if strategy, ok := env.waitStrategies[name]; ok {
+		req.WaitingFor = strategy
+	}
+	if ports, ok := env.portsToExpose[name]; ok {
+		req.ExposedPorts = ports
+	}
+	if hostPorts, ok := env.hostAccessPorts[name]; ok {
+		req.HostAccessPorts = hostPorts
+	}
+
 	c, err := tc.GenericContainer(ctx, tc.GenericContainerRequest{
 		ContainerRequest: *req,
 		Started:          true,

@@ -179,3 +179,34 @@
   header:
     Foo: "bar"
   statusCode: 200
+
+- name: "Envoy: Pure - First App visible for everyone"
+  service: envoy
+  method: GET
+  url: "http://%s:%s/api/pure/apps/1"
+  statusCode: 200
+
+- name: "Envoy: Pure - Non-public app is denied"
+  service: envoy
+  method: GET
+  url: "http://%s:%s/api/pure/apps/2"
+  statusCode: 403
+
+- name: "Envoy: Pure - POST to public app is denied"
+  service: envoy
+  method: POST
+  url: "http://%s:%s/api/pure/apps/1"
+  body: '{"firstname": "foo", "lastname": "bar"}'
+  statusCode: 403
+
+- name: "Envoy: PostgreSQL - First App visible for everyone"
+  service: envoy
+  method: GET
+  url: "http://%s:%s/api/pg/apps/1"
+  statusCode: 200
+
+- name: "Envoy: PostgreSQL - Non-public app without credentials is denied"
+  service: envoy
+  method: GET
+  url: "http://%s:%s/api/pg/apps/2"
+  statusCode: 403

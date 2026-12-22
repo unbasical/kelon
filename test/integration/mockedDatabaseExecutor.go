@@ -113,7 +113,7 @@ func (m *MockedDatastoreExecutor) assertSql(currentResponse DBQuery, query data.
 	if !ok {
 		return errors.Errorf("Testname: %s / Count %d : Did expect a query with key [sql]", m.testName, m.counter)
 	}
-	if !m.assertStrings(expected, query.Statement.(string)) && !m.assertStrings(paramsString, currentResponse.Params) {
+	if !m.assertStrings(expected, query.Statement.(string)) || !m.assertStrings(paramsString, currentResponse.Params) {
 		return errors.Errorf("Testname: %s / Count %d : Query [%s / %s] does not match expected result [%s / %s]", m.testName, m.counter, query.Statement, paramsString, currentResponse.Query, currentResponse.Params)
 	}
 	return nil

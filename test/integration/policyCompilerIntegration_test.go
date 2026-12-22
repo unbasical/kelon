@@ -54,11 +54,8 @@ func Test_integration_policyCompiler(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		// redefining scope variable for to bypass parallel execution error
-		testConfig := tt.fields
-		testName := tt.name
 		t.Run(tt.name, func(t *testing.T) {
-			runPolicyCompilerTest(t, testName, &testConfig)
+			runPolicyCompilerTest(t, tt.name, &tt.fields)
 		})
 	}
 }
@@ -192,16 +189,12 @@ func (p *PolicyCompilerTestEnvironment) onConfigLoaded(change watcher.ChangeType
 	}
 }
 
-func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *configs.ExternalConfig) api.ClientProxyConfig {
-	pathPrefix := p.pathPrefix
-	regoDir := p.policiesPath
-
-	// Build server config
+func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *configs.ExternalConfig) api.ClientProxyConfig { // Build server config
 	serverConf := api.ClientProxyConfig{
 		Compiler: &p.policyCompiler,
 		PolicyCompilerConfig: opa.PolicyCompilerConfig{
-			Prefix:        &pathPrefix,
-			RegoDir:       &regoDir,
+			Prefix:        new(p.pathPrefix),
+			RegoDir:       new(p.policiesPath),
 			ConfigWatcher: &p.configWatcher,
 			PathProcessor: &parser,
 			PathProcessorConfig: request.PathProcessorConfig{

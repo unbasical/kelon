@@ -8,6 +8,7 @@ type Request struct {
 	Body       string            `yaml:"body"`
 	StatusCode int               `yaml:"statusCode"`
 	Headers    map[string]string `yaml:"header"`
+	Service    ServiceID         `yaml:"service"`
 }
 
 // Defaults sets default values for required properties, if they are not set
