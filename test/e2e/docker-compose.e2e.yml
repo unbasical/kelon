@@ -1,0 +1,22 @@
+# Override for the root docker-compose.yml, applied by the E2E tests.
+# Kelon runs in-process inside the test instead of the kelon service,
+# so host ports are ephemeral to avoid clashes with a running stack,
+# and envoy resolves "kelon" to the host running the test.
+services:
+  envoy:
+    ports: !override
+      - "8080"
+    extra_hosts:
+      - "kelon:host-gateway"
+
+  mysql:
+    ports: !override
+      - "3306"
+
+  postgres:
+    ports: !override
+      - "5432"
+
+  mongo:
+    ports: !override
+      - "27017"
