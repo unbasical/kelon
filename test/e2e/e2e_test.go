@@ -39,14 +39,15 @@ func Test_e2e_kelon(t *testing.T) {
 
 	config := testConfiguration{
 		e2eConfig: ContainerConfiguration{
+			composeFiles: []string{
+				"../../docker-compose.yml",
+				"./docker-compose.e2e.yml",
+			},
 			exposePorts: map[ServiceID][]string{
 				ServiceEnvoy: {"8080/tcp"},
 			},
 			waitStrategies: map[ServiceID]wait.Strategy{
 				ServiceEnvoy: wait.ForListeningPort("8080/tcp"),
-			},
-			hostAccessPorts: map[ServiceID][]int{
-				ServiceEnvoy: {envoyGrpcPort},
 			},
 		},
 		kelonPort:    8181,

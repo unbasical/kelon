@@ -17,6 +17,17 @@ services:
       - REGO_DIR=/policies
       - CONFIG_WATCHER_PATH=/policies
       - CALL_OPERANDS_DIR=/call-operands
+      - ENVOY_PORT=9191
+
+  envoy:
+    image: envoyproxy/envoy:v1.33-latest
+    restart: always
+    networks:
+      - compose_network
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./examples/docker-compose/config/envoy.yaml:/etc/envoy/envoy.yaml
 
   mysql:
     image: mysql:8

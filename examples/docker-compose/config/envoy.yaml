@@ -51,7 +51,7 @@ static_resources:
     - name: kelon
       connect_timeout: 5s
       type: STRICT_DNS
-      # host.testcontainers.internal is injected into /etc/hosts by testcontainers,
+      # The E2E tests point "kelon" at the host via an /etc/hosts entry (extra_hosts),
       # which the default c-ares resolver does not consult
       typed_dns_resolver_config:
         name: envoy.network.dns_resolver.getaddrinfo
@@ -69,5 +69,5 @@ static_resources:
               - endpoint:
                   address:
                     socket_address:
-                      address: host.testcontainers.internal
+                      address: kelon
                       port_value: 9191
