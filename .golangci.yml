@@ -21,6 +21,7 @@ linters:
     - forbidigo
     - govet
     - ineffassign
+    - misspell
     - revive
     - staticcheck
     - unused
@@ -53,13 +54,19 @@ linters:
       errorf: true
     exhaustive:
       default-signifies-exhaustive: true
+    # forbidigo checks identifiers only, misspell covers comments
     forbidigo:
-      include-comments: true   # covers comments, not just identifiers
       forbid:
-        - pattern: '(?i)\bwhitelist\b'
+        - pattern: '(?i)whitelist'
           msg: "Use 'allowlist' instead"
-        - pattern: '(?i)\bblacklist\b'
+        - pattern: '(?i)blacklist'
           msg: "Use 'blocklist' instead"
+    misspell:
+      extra-words:
+        - typo: whitelist
+          correction: allowlist
+        - typo: blacklist
+          correction: blocklist
     revive:
       confidence: 0.8
       severity: warning
