@@ -4,9 +4,69 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/unbasical/kelon/configs"
 	"github.com/unbasical/kelon/pkg/request"
 )
+
+func TestPathMapper_Map(t *testing.T) {
+	postOnly := []*configs.APIMapping{
+		{Path: "/v1/namespaces$", Package: "create", Methods: []string{"POST"}},
+	}
+	lowercaseMethods := []*configs.APIMapping{
+		{Path: "/apps/[\\d]+", Package: "apps", Methods: []string{"get", "delete"}},
+	}
+	noMethods := []*configs.APIMapping{
+		{Path: "/apps/.*", Package: "apps"},
+	}
+	specificAndDefault := []*configs.APIMapping{
+		{Path: "/apps/[\\d]+", Package: "any"},
+		{Path: "/apps/[\\d]+", Package: "get", Methods: []string{"GET"}},
+	}
+
+	type testCase struct {
+		name        string
+		prefix      string
+		mappings    []*configs.APIMapping
+		method      string
+		path        string
+		wantPackage string // empty: want request.PathNotFoundError
+	}
+	tests := []testCase{
+		{name: "listed method matches", mappings: postOnly, method: "POST", path: "/v1/namespaces", wantPackage: "create"},
+		// GET ends in T, like POST: a character class over the method names matched it.
+		{name: "method sharing last letter does not match", mappings: postOnly, method: "GET", path: "/v1/namespaces"},
+		{name: "unlisted method does not match", mappings: postOnly, method: "PUT", path: "/v1/namespaces"},
+		{name: "non-default method does not match", mappings: postOnly, method: "OPTIONS", path: "/v1/namespaces"},
+		{name: "lowercase config method matches GET", prefix: "/api", mappings: lowercaseMethods, method: "GET", path: "/api/apps/1", wantPackage: "apps"},
+		{name: "lowercase config method matches DELETE", prefix: "/api", mappings: lowercaseMethods, method: "DELETE", path: "/api/apps/1", wantPackage: "apps"},
+		{name: "method missing from lowercase config does not match", prefix: "/api", mappings: lowercaseMethods, method: "POST", path: "/api/apps/1"},
+		{name: "method-specific mapping wins over its default", prefix: "/api", mappings: specificAndDefault, method: "GET", path: "/api/apps/1", wantPackage: "get"},
+		{name: "default mapping matches other methods", prefix: "/api", mappings: specificAndDefault, method: "DELETE", path: "/api/apps/1", wantPackage: "any"},
+	}
+	for _, method := range defaultMethods {
+		tests = append(tests, testCase{
+			name: "mapping without methods matches default " + method, prefix: "/api", mappings: noMethods,
+			method: method, path: "/api/apps/1", wantPackage: "apps",
+		})
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mapper := newConfiguredMapper(t, tt.prefix, tt.mappings...)
+
+			out, err := mapRequest(t, mapper, tt.method, tt.path)
+
+			if tt.wantPackage == "" {
+				assert.ErrorAs(t, err, new(request.PathNotFoundError))
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPackage, out.Package)
+		})
+	}
+}
 
 func newConfiguredMapper(t *testing.T, prefix string, mappings ...*configs.APIMapping) *pathMapper {
 	t.Helper()
@@ -29,71 +89,4 @@ func newConfiguredMapper(t *testing.T, prefix string, mappings ...*configs.APIMa
 func mapRequest(t *testing.T, mapper *pathMapper, method, path string) (*request.MapperOutput, error) {
 	t.Helper()
 	return mapper.Map(&pathMapperInput{Method: method, URL: &url.URL{Path: path}})
-}
-
-func TestMappingMethodsMatchWholeMethodNames(t *testing.T) {
-	mapper := newConfiguredMapper(t, "",
-		&configs.APIMapping{Path: "/v1/namespaces$", Package: "create", Methods: []string{"POST"}},
-	)
-
-	cases := []struct {
-		method string
-		match  bool
-	}{
-		{"POST", true},
-		// GET ends in T, like POST: a character class over the method names matched it.
-		{"GET", false},
-		{"PUT", false},
-		{"OPTIONS", false},
-	}
-	for _, c := range cases {
-		out, err := mapRequest(t, mapper, c.method, "/v1/namespaces")
-		if c.match && (err != nil || out.Package != "create") {
-			t.Errorf("%s /v1/namespaces: want package create, got %v, %v", c.method, out, err)
-		}
-		if !c.match {
-			if _, notFound := err.(request.PathNotFoundError); !notFound {
-				t.Errorf("%s /v1/namespaces: want PathNotFoundError, got %v, %v", c.method, out, err)
-			}
-		}
-	}
-}
-
-func TestMappingMethodsAreCaseInsensitiveInConfig(t *testing.T) {
-	mapper := newConfiguredMapper(t, "/api",
-		&configs.APIMapping{Path: "/apps/[\\d]+", Package: "apps", Methods: []string{"get", "delete"}},
-	)
-
-	for _, method := range []string{"GET", "DELETE"} {
-		if out, err := mapRequest(t, mapper, method, "/api/apps/1"); err != nil || out.Package != "apps" {
-			t.Errorf("%s /api/apps/1: want package apps, got %v, %v", method, out, err)
-		}
-	}
-	if _, err := mapRequest(t, mapper, "POST", "/api/apps/1"); err == nil {
-		t.Errorf("POST /api/apps/1: want no match")
-	}
-}
-
-func TestMappingWithoutMethodsMatchesTheDefaultMethods(t *testing.T) {
-	mapper := newConfiguredMapper(t, "/api", &configs.APIMapping{Path: "/apps/.*", Package: "apps"})
-
-	for _, method := range defaultMethods {
-		if out, err := mapRequest(t, mapper, method, "/api/apps/1"); err != nil || out.Package != "apps" {
-			t.Errorf("%s /api/apps/1: want package apps, got %v, %v", method, out, err)
-		}
-	}
-}
-
-func TestMethodSpecificMappingStillWinsOverItsDefault(t *testing.T) {
-	mapper := newConfiguredMapper(t, "/api",
-		&configs.APIMapping{Path: "/apps/[\\d]+", Package: "any"},
-		&configs.APIMapping{Path: "/apps/[\\d]+", Package: "get", Methods: []string{"GET"}},
-	)
-
-	if out, err := mapRequest(t, mapper, "GET", "/api/apps/1"); err != nil || out.Package != "get" {
-		t.Errorf("GET: want package get, got %v, %v", out, err)
-	}
-	if out, err := mapRequest(t, mapper, "DELETE", "/api/apps/1"); err != nil || out.Package != "any" {
-		t.Errorf("DELETE: want package any, got %v, %v", out, err)
-	}
 }
