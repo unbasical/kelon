@@ -1,0 +1,34 @@
+#
+# Enable auto-merge for Dependabot Go module PRs with patch and minor updates (except minor updates of 0.x versions).
+# GitHub merges them once all required checks pass.
+#
+name: Dependabot auto-merge
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    name: Auto-merge
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+
+      - name: Enable auto-merge
+        # Minor updates of 0.x versions may break, SemVer gives no compatibility guarantee before 1.0.0
+        if: >-
+          steps.metadata.outputs.package-ecosystem == 'go_modules' &&
+          (steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          (steps.metadata.outputs.update-type == 'version-update:semver-minor' &&
+          !startsWith(steps.metadata.outputs.previous-version, '0.') &&
+          !startsWith(steps.metadata.outputs.previous-version, 'v0.')))
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
