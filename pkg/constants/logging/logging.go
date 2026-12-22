@@ -1,7 +1,6 @@
 package logging
 
 import (
-	"github.com/google/uuid"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -45,8 +44,8 @@ func checkAccessDecisionLogLevel(logLevel, decision string) bool {
 
 // LogWithCorrelationID creates a new log entry which contains the correlation ID
 // Useful, if multiple lines should be logged, and it should be clear, that they belong together
-func LogWithCorrelationID(correlation uuid.UUID) *log.Entry {
-	return log.WithField(LabelCorrelation, correlation.String())
+func LogWithCorrelationID(correlation string) *log.Entry {
+	return log.WithField(LabelCorrelation, correlation)
 }
 
 // LogForComponent creates a new log entry containing the component label

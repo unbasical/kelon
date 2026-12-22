@@ -13,7 +13,7 @@ import (
 	"github.com/unbasical/kelon/internal/pkg/builtins"
 	"github.com/unbasical/kelon/pkg/constants/logging"
 	"github.com/unbasical/kelon/pkg/data"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 //go:embed call-operands
