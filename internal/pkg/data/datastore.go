@@ -1,152 +1,72 @@
 package data
 
 import (
-	"database/sql"
-	"fmt"
-	"strings"
-	"time"
+	"context"
 
 	"github.com/pkg/errors"
 	"github.com/unbasical/kelon/internal/pkg/config"
 	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
-const keyHost = "host"
-const keyPort = "port"
-const keyDB = "database"
-const keyUser = "user"
-const keyPassword = "password"
-
-// extractAndValidateDatastore tries to extract the datastore config via the provided alias
-// and validates the connection configuration for missing attributes
-func extractAndValidateDatastore(appConf *config.AppConfig, alias string) (*config.Datastore, error) {
-	if appConf == nil {
-		return nil, errors.Errorf("AppConfig not configured!")
-	}
-	if alias == "" {
-		return nil, errors.Errorf("Empty alias provided!")
-	}
-	// Validate configuration
-	conf, ok := appConf.Datastores[alias]
-	if !ok {
-		return nil, errors.Errorf("No datastore with alias [%s] configured!", alias)
-	}
-	if strings.EqualFold(conf.Type, "") {
-		return nil, errors.Errorf("Alias of datastore is empty! Must be one of %+v!", sql.Drivers())
-	}
-	if err := validateConnection(alias, conf.Connection); err != nil {
-		return nil, err
-	}
-
-	return conf, nil
+type defaultDatastore struct {
+	appConf    *config.AppConfig
+	alias      string
+	configured bool
+	translator DatastoreTranslator
+	executor   DatastoreExecutor
 }
 
-// pingUntilReachable tries to call the provided ping function until a stable connection is established
-func pingUntilReachable(alias string, ping func() error) error {
-	var pingFailure error
-	for i := 0; i < 20; i++ {
-		if pingFailure = ping(); pingFailure == nil {
-			// Ping succeeded
-			return nil
-		}
-		logging.LogForComponent("datastore").Infof("Waiting for [%s] to be reachable...", alias)
-		<-time.After(3 * time.Second)
+func NewDatastore(translator DatastoreTranslator, executor DatastoreExecutor) Datastore {
+	return &defaultDatastore{
+		appConf:    nil,
+		alias:      "",
+		configured: false,
+		translator: translator,
+		executor:   executor,
 	}
-	if pingFailure != nil {
-		return errors.Wrap(pingFailure, "Unable to ping database")
+}
+
+func (ds *defaultDatastore) Configure(appConf *config.AppConfig, alias string) error {
+	// Exit if already configured
+	if ds.configured {
+		return nil
 	}
+
+	// Configure translator
+	if ds.translator == nil {
+		return errors.Errorf("Datastore: DatastoreTranslator not configured!")
+	}
+	if err := ds.translator.Configure(appConf, alias); err != nil {
+		return errors.Wrap(err, "Datastore: Error while configuring datastore translator")
+	}
+
+	// Configure executor
+	if ds.executor == nil {
+		return errors.Errorf("Datastore: DatastoreExecutor not configured!")
+	}
+	if err := ds.executor.Configure(appConf, alias); err != nil {
+		return errors.Wrap(err, "Datastore: Error while configuring datastore executor")
+	}
+
+	// Assign values
+	ds.appConf = appConf
+	ds.alias = alias
+	ds.configured = true
+	logging.LogForComponent("Datastore").Infof("Configured [%s]", alias)
 	return nil
 }
 
-// validateConnection checks whether all necessary config options are provided
-func validateConnection(alias string, conn map[string]string) error {
-	if _, ok := conn[keyHost]; !ok {
-		return errors.Errorf("SqlDatastore: Field %s is missing in configured connection with alias %s!", keyHost, alias)
-	}
-	if _, ok := conn[keyPort]; !ok {
-		return errors.Errorf("SqlDatastore: Field %s is missing in configured connection with alias %s!", keyPort, alias)
-	}
-	if _, ok := conn[keyDB]; !ok {
-		return errors.Errorf("SqlDatastore: Field %s is missing in configured connection with alias %s!", keyDB, alias)
-	}
-	if _, ok := conn[keyUser]; !ok {
-		return errors.Errorf("SqlDatastore: Field %s is missing in configured connection with alias %s!", keyUser, alias)
-	}
-	if _, ok := conn[keyPassword]; !ok {
-		return errors.Errorf("SqlDatastore: Field %s is missing in configured connection with alias %s!", keyPassword, alias)
-	}
-	return nil
-}
-
-// getConnectionStringForPlatform builds a connection string from the connection options for a specific platform
-func getConnectionStringForPlatform(platform string, conn map[string]string) string {
-	params := extractAndSortConnectionParameters(conn)
-
-	switch platform {
-	case TypePostgres:
-		return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s%s", params.host, params.port, params.user, params.password, params.dbname, createConnOptionsString(params.options, " ", " "))
-	case TypeMysql:
-		return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s%s", params.user, params.password, params.host, params.port, params.dbname, createConnOptionsString(params.options, "&", "?"))
-	case TypeMongo:
-		return fmt.Sprintf("mongodb://%s:%s@%s:%s/%s%s", params.user, params.password, params.host, params.port, params.dbname, createConnOptionsString(params.options, "&", "?"))
-	default:
-		logging.LogForComponent("datastore").Panic(fmt.Sprintf("Platform [%s] is not a supported DatastoreTranslator!", platform))
-		return ""
-	}
-}
-
-// getPreparePlaceholderForPlatform returns the platform specific placeholder for prepared statements
-func getPreparePlaceholderForPlatform(platform string, argCounter int) string {
-	switch platform {
-	case TypePostgres:
-		return fmt.Sprintf("$%d", argCounter)
-	case TypeMysql:
-		return "?"
-	default:
-		logging.LogForComponent("datastore").Panic(fmt.Sprintf("Platform [%s] is not a supported for prepared statements!", platform))
-		return ""
-	}
-}
-
-type connParams struct {
-	host     string
-	port     string
-	user     string
-	password string
-	dbname   string
-	options  []string
-}
-
-// Extract and sort all connection parameters by importance.
-// Each option has the format <key>=<value>
-func extractAndSortConnectionParameters(conn map[string]string) connParams {
-	params := connParams{}
-
-	for key, value := range conn {
-		switch key {
-		case keyHost:
-			params.host = value
-		case keyPort:
-			params.port = value
-		case keyUser:
-			params.user = value
-		case keyPassword:
-			params.password = value
-		case keyDB:
-			params.dbname = value
-		default:
-			params.options = append(params.options, fmt.Sprintf("%s=%s", key, value))
-		}
+func (ds *defaultDatastore) Execute(ctx context.Context, astQuery Node) (bool, error) {
+	if !ds.configured {
+		return false, errors.Errorf("Datastore: Datastore was not configured! Please call Configure().")
 	}
 
-	return params
-}
-
-// createConnOptionsString formats additional options for the database connection string
-func createConnOptionsString(options []string, delimiter, prefix string) string {
-	optionString := strings.Join(options, delimiter)
-	if len(options) > 0 {
-		optionString = prefix + optionString
+	// Translate Query-AST to native Query
+	dsQuery, err := ds.translator.Execute(ctx, astQuery)
+	if err != nil {
+		return false, err
 	}
-	return optionString
+
+	// Execute native Query
+	return ds.executor.Execute(ctx, dsQuery)
 }
