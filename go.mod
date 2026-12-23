@@ -7,7 +7,6 @@ require (
 	github.com/envoyproxy/go-control-plane/envoy v1.40.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/gorilla/mux v1.8.1
 	github.com/lib/pq v1.12.3
 	github.com/open-policy-agent/opa v1.23.3
 	github.com/pkg/errors v0.9.1
