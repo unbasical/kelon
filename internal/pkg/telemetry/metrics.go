@@ -9,9 +9,9 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/unbasical/kelon/common"
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/version"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	otelrun "go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
@@ -348,13 +348,13 @@ func (m *metrics) instrumentHandlerRequestSize(ctx context.Context, next http.Ha
 
 // Version Metric (won't change on runtime)
 func (m *metrics) instrumentVersion(ctx context.Context) {
-	version, ok := m.instruments[constants.InstrumentHTTPRequestSize].(metric.Int64UpDownCounter)
+	versionCounter, ok := m.instruments[constants.InstrumentHTTPRequestSize].(metric.Int64UpDownCounter)
 	if !ok {
 		logging.LogForComponent("metrics").Errorf(ErrorInstrumentNotFound, constants.InstrumentHTTPRequestSize)
 		return
 	}
 
-	version.Add(ctx, 0, metric.WithAttributes(attribute.Key("version").String(common.Version)))
+	versionCounter.Add(ctx, 0, metric.WithAttributes(attribute.Key("version").String(version.Version)))
 }
 
 // create new OTLP metric Exporter

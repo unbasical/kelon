@@ -22,7 +22,7 @@ import (
 	"github.com/open-policy-agent/opa/v1/storage"
 	"github.com/open-policy-agent/opa/v1/storage/inmem"
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"go.yaml.in/yaml/v4"
 )
 

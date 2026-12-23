@@ -4,14 +4,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
 )
 
 // nolint: gochecknoglobals,gocritic
-var dummyDatastoreConf = map[string]*configs.Datastore{
+var dummyDatastoreConf = map[string]*config.Datastore{
 	"mongo": {
-		Type:       data.TypeMongo,
+		Type:       TypeMongo,
 		Connection: map[string]string{},
 		Metadata:   map[string]string{},
 	},

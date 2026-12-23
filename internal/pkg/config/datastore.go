@@ -1,7 +1,7 @@
-package configs
+package config
 
 import (
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 // DatastoreSchemas maps the datastore alias to a datastore schema to a slice of Entities which are contained in this schema.

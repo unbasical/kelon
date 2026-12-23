@@ -4,20 +4,19 @@ import (
 	"context"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 type defaultDatastore struct {
-	appConf    *configs.AppConfig
+	appConf    *config.AppConfig
 	alias      string
 	configured bool
-	translator data.DatastoreTranslator
-	executor   data.DatastoreExecutor
+	translator DatastoreTranslator
+	executor   DatastoreExecutor
 }
 
-func NewDatastore(translator data.DatastoreTranslator, executor data.DatastoreExecutor) data.Datastore {
+func NewDatastore(translator DatastoreTranslator, executor DatastoreExecutor) Datastore {
 	return &defaultDatastore{
 		appConf:    nil,
 		alias:      "",
@@ -27,7 +26,7 @@ func NewDatastore(translator data.DatastoreTranslator, executor data.DatastoreEx
 	}
 }
 
-func (ds *defaultDatastore) Configure(appConf *configs.AppConfig, alias string) error {
+func (ds *defaultDatastore) Configure(appConf *config.AppConfig, alias string) error {
 	// Exit if already configured
 	if ds.configured {
 		return nil
@@ -57,7 +56,7 @@ func (ds *defaultDatastore) Configure(appConf *configs.AppConfig, alias string) 
 	return nil
 }
 
-func (ds *defaultDatastore) Execute(ctx context.Context, astQuery data.Node) (bool, error) {
+func (ds *defaultDatastore) Execute(ctx context.Context, astQuery Node) (bool, error) {
 	if !ds.configured {
 		return false, errors.Errorf("Datastore: Datastore was not configured! Please call Configure().")
 	}

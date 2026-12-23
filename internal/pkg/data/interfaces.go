@@ -7,7 +7,7 @@ package data
 import (
 	"context"
 
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
 )
 
 // DatastoreTranslator constant types
@@ -27,7 +27,7 @@ type DatastoreQuery struct {
 // This should be generally done by translating the Query-AST into the datastore's native query language. If the query returns any result, the datastore should return true, otherwise false.
 type Datastore interface {
 	// Configure has to be called once before the component can be used (Otherwise Execute will return an error)!
-	Configure(appConf *configs.AppConfig, alias string) error
+	Configure(appConf *config.AppConfig, alias string) error
 
 	// Execute translates the given Query-AST into a datastore's native query and executes the query afterward via the passed data.DatastoreExecutor.
 	Execute(ctx context.Context, query Node) (bool, error)
@@ -38,7 +38,7 @@ type Datastore interface {
 type DatastoreTranslator interface {
 
 	// Configure has to be called once before the component can be used (Otherwise Execute will return an error)!
-	Configure(appConf *configs.AppConfig, alias string) error
+	Configure(appConf *config.AppConfig, alias string) error
 
 	// Execute translates the given Query-AST into a datastore's native query
 	Execute(ctx context.Context, query Node) (DatastoreQuery, error)
@@ -54,7 +54,7 @@ type DatastoreExecutor interface {
 	// and then configures the Datastore itself.
 	//
 	// If the database isn't reachable or the Datastore itself fails during this process, the encountered error will be returned (otherwise nil).
-	Configure(appConf *configs.AppConfig, alias string) error
+	Configure(appConf *config.AppConfig, alias string) error
 
 	// Execute executes the native query and returns true if the query is not empty and false otherwise.
 	Execute(ctx context.Context, query DatastoreQuery) (bool, error)

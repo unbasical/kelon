@@ -8,9 +8,8 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -18,12 +17,12 @@ import (
 )
 
 type mongoDatastoreExecuter struct {
-	appConf *configs.AppConfig
+	appConf *config.AppConfig
 	client  *mongo.Client
 	conn    map[string]string
 }
 
-func NewMongoDatastoreExecuter() data.DatastoreExecutor {
+func NewMongoDatastoreExecuter() DatastoreExecutor {
 	return &mongoDatastoreExecuter{
 		appConf: nil,
 		conn:    nil,
@@ -31,7 +30,7 @@ func NewMongoDatastoreExecuter() data.DatastoreExecutor {
 	}
 }
 
-func (ds *mongoDatastoreExecuter) Configure(appConf *configs.AppConfig, alias string) error {
+func (ds *mongoDatastoreExecuter) Configure(appConf *config.AppConfig, alias string) error {
 	// Validate config
 	conf, e := extractAndValidateDatastore(appConf, alias)
 	if e != nil {
@@ -73,7 +72,7 @@ func (ds *mongoDatastoreExecuter) Configure(appConf *configs.AppConfig, alias st
 	return nil
 }
 
-func (ds *mongoDatastoreExecuter) Execute(ctx context.Context, query data.DatastoreQuery) (bool, error) {
+func (ds *mongoDatastoreExecuter) Execute(ctx context.Context, query DatastoreQuery) (bool, error) {
 	mongoStatements, ok := query.Statement.(map[string]string)
 	if !ok {
 		return false, errors.Errorf("Passed statement was not of type map[string]string but of type: #{statement}")

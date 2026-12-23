@@ -9,20 +9,19 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 type pathMapper struct {
-	appConf    *configs.AppConfig
+	appConf    *config.AppConfig
 	mappings   []*compiledMapping
 	configured bool
 }
 
 type compiledMapping struct {
 	matcher        *regexp.Regexp
-	mapping        *configs.APIMapping
+	mapping        *config.APIMapping
 	authorization  bool
 	authentication bool
 	importance     int
@@ -35,14 +34,14 @@ type pathMapperInput struct {
 }
 
 // NewPathMapper instantiates a request.PathMapper that handles REST-like paths.
-func NewPathMapper() request.PathMapper {
+func NewPathMapper() PathMapper {
 	return &pathMapper{
 		appConf:    nil,
 		configured: false,
 	}
 }
 
-func (mapper *pathMapper) Configure(appConf *configs.AppConfig) error {
+func (mapper *pathMapper) Configure(appConf *config.AppConfig) error {
 	// Exit if already configured
 	if mapper.configured {
 		return nil
@@ -60,7 +59,7 @@ func (mapper *pathMapper) Configure(appConf *configs.AppConfig) error {
 	return nil
 }
 
-func (mapper *pathMapper) Map(input any) (*request.MapperOutput, error) {
+func (mapper *pathMapper) Map(input any) (*MapperOutput, error) {
 	if !mapper.configured {
 		return nil, errors.Errorf("PathMapper was not configured! Please call Configure(). ")
 	}
@@ -80,7 +79,7 @@ func (mapper *pathMapper) Map(input any) (*request.MapperOutput, error) {
 	}
 }
 
-func (mapper *pathMapper) handleInput(input *pathMapperInput) (*request.MapperOutput, error) {
+func (mapper *pathMapper) handleInput(input *pathMapperInput) (*MapperOutput, error) {
 	var matches []*compiledMapping
 	requestString := fmt.Sprintf("%s-%s", input.Method, input.URL.Path)
 	for _, mapping := range mapper.mappings {
@@ -97,7 +96,7 @@ func (mapper *pathMapper) handleInput(input *pathMapperInput) (*request.MapperOu
 
 		// Throw error if ambiguous paths are matched
 		if len(matches) > 1 && matches[0].importance == matches[1].importance {
-			return nil, request.PathAmbiguousError{
+			return nil, PathAmbiguousError{
 				RequestURL: requestString,
 				FirstMatch: matches[0].mapping.Path,
 				OtherMatch: matches[1].mapping.Path,
@@ -106,7 +105,7 @@ func (mapper *pathMapper) handleInput(input *pathMapperInput) (*request.MapperOu
 		logging.LogForComponent("pathMapper").Debugf("Found matching API-Mapping [%s]", matches[0].matcher.String())
 
 		// Match found
-		return &request.MapperOutput{
+		return &MapperOutput{
 			Datastores:     matches[0].datastores,
 			Package:        matches[0].mapping.Package,
 			Authentication: matches[0].authentication,
@@ -115,7 +114,7 @@ func (mapper *pathMapper) handleInput(input *pathMapperInput) (*request.MapperOu
 	}
 
 	// No matches at all
-	return nil, request.PathNotFoundError{
+	return nil, PathNotFoundError{
 		RequestURL: requestString,
 	}
 }
@@ -147,7 +146,7 @@ var defaultMethods = []string{"GET", "POST", "PUT", "DELETE", "PATCH"}
 // compileMappingRegex compiles the regex used for the API Mapping based on the config, including Method and Query limitations.
 // The request string it is matched against is "<METHOD>-<path>", so the method is anchored at the start and compared
 // as a whole word: a mapping for POST must not match GET.
-func compileMappingRegex(pathPrefix string, mapping *configs.APIMapping) (*regexp.Regexp, error) {
+func compileMappingRegex(pathPrefix string, mapping *config.APIMapping) (*regexp.Regexp, error) {
 	methods := defaultMethods
 	if len(mapping.Methods) > 0 {
 		methods = mapping.Methods

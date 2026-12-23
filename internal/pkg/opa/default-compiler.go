@@ -10,25 +10,23 @@ import (
 	"github.com/open-policy-agent/opa/v1/rego"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/configs"
-	requestInt "github.com/unbasical/kelon/internal/pkg/request"
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	internalErrors "github.com/unbasical/kelon/pkg/errors"
-	"github.com/unbasical/kelon/pkg/opa"
-	"github.com/unbasical/kelon/pkg/request"
-	"github.com/unbasical/kelon/pkg/watcher"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	internalErrors "github.com/unbasical/kelon/internal/pkg/errors"
+	"github.com/unbasical/kelon/internal/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/watcher"
 )
 
 type policyCompiler struct {
 	configured bool
-	appConfig  *configs.AppConfig
-	config     *opa.PolicyCompilerConfig
+	appConfig  *config.AppConfig
+	config     *PolicyCompilerConfig
 	engine     *OPA
 }
 
 // NewPolicyCompiler returns a new instance of the default implementation of the opa.PolicyCompiler.
-func NewPolicyCompiler() opa.PolicyCompiler {
+func NewPolicyCompiler() PolicyCompiler {
 	return &policyCompiler{
 		configured: false,
 		config:     nil,
@@ -41,7 +39,7 @@ func (compiler *policyCompiler) GetEngine() *plugins.Manager {
 }
 
 // Configure - see Configure from opa.PolicyCompiler
-func (compiler *policyCompiler) Configure(appConf *configs.AppConfig, compConf *opa.PolicyCompilerConfig) error {
+func (compiler *policyCompiler) Configure(appConf *config.AppConfig, compConf *PolicyCompilerConfig) error {
 	// Exit if already configured
 	if compiler.configured {
 		return nil
@@ -58,7 +56,7 @@ func (compiler *policyCompiler) Configure(appConf *configs.AppConfig, compConf *
 	}
 
 	// Register watcher for rego changes
-	(*compConf.ConfigWatcher).Watch(func(changeType watcher.ChangeType, _ *configs.ExternalConfig, _ error) {
+	(*compConf.ConfigWatcher).Watch(func(changeType watcher.ChangeType, _ *config.ExternalConfig, _ error) {
 		if changeType == watcher.ChangeRego {
 			if err := engine.LoadRegosFromPath(context.Background(), *compConf.RegoDir); err != nil {
 				logging.LogForComponent("policyCompiler").Error("Unable to reload regos on file change due to: ", err)
@@ -80,7 +78,7 @@ func (compiler *policyCompiler) Configure(appConf *configs.AppConfig, compConf *
 // - input
 //   - method: match policy on HTTP method
 //   - path: match policy on HTTP path
-func (compiler *policyCompiler) Execute(ctx context.Context, requestBody map[string]any) (*opa.Decision, error) {
+func (compiler *policyCompiler) Execute(ctx context.Context, requestBody map[string]any) (*Decision, error) {
 	// Validate if policy compiler was configured correctly
 	if !compiler.configured {
 		return nil, errors.Errorf("PolicyCompiler was not configured! Please call Configure(). ")
@@ -123,12 +121,12 @@ func (compiler *policyCompiler) Execute(ctx context.Context, requestBody map[str
 	// Authentication
 	verify, err := compiler.authenticate(ctx, input, output)
 	if err != nil || !verify {
-		return &opa.Decision{Verify: verify, Allow: false, Package: output.Package, Method: method, Path: path.String()}, err
+		return &Decision{Verify: verify, Allow: false, Package: output.Package, Method: method, Path: path.String()}, err
 	}
 
 	// Authorization
 	allow, err := compiler.authorize(ctx, input, output)
-	return &opa.Decision{Verify: verify, Allow: allow, Package: output.Package, Method: method, Path: path.String()}, err
+	return &Decision{Verify: verify, Allow: allow, Package: output.Package, Method: method, Path: path.String()}, err
 }
 
 func (compiler *policyCompiler) authenticate(ctx context.Context, input map[string]any, output *request.PathProcessorOutput) (bool, error) {
@@ -170,7 +168,7 @@ func (compiler *policyCompiler) processPath(input map[string]any) (*request.Path
 		return nil, err
 	}
 
-	output, err := (*compiler.config.PathProcessor).Process(&requestInt.URLProcessorInput{
+	output, err := (*compiler.config.PathProcessor).Process(&request.URLProcessorInput{
 		Method: method,
 		URL:    inputURL,
 	})
@@ -283,7 +281,7 @@ func extractOpaInput(output *request.PathProcessorOutput, input map[string]any) 
 	return extracted
 }
 
-func initDependencies(compConf *opa.PolicyCompilerConfig, appConf *configs.AppConfig) error {
+func initDependencies(compConf *PolicyCompilerConfig, appConf *config.AppConfig) error {
 	// Configure PathProcessor
 	if compConf.PathProcessor == nil {
 		return errors.Errorf("PolicyCompiler: PathProcessor not configured!")

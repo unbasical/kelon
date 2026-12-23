@@ -1,11 +1,11 @@
-// Package configs acts as the central place for app-global configuration.
-package configs
+// Package config acts as the central place for app-global configuration.
+package config
 
 import (
 	"os"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/pkg/telemetry"
+	"github.com/unbasical/kelon/internal/pkg/telemetry"
 	"go.yaml.in/yaml/v4"
 )
 

@@ -9,10 +9,9 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
 	"github.com/unbasical/kelon/internal/pkg/builtins"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -116,13 +115,13 @@ func (h *loadedCallHandler) Map(args ...string) (string, error) {
 
 // LoadAllCallOperands will try loading the call operands from the configured directory.
 // If directory was not configured or and error while parsing occurred, the default call operands will be used.
-func LoadAllCallOperands(dsConfs map[string]*configs.Datastore, callOperandsDir *string) (map[string]map[string]func(args ...string) (string, error), error) {
+func LoadAllCallOperands(dsConfs map[string]*config.Datastore, callOperandsDir *string) (map[string]map[string]func(args ...string) (string, error), error) {
 	operands := map[string]map[string]func(args ...string) (string, error){}
 	dsFunctions := map[string]int{}
 
 	for _, dsConf := range dsConfs {
-		var defaultHandlers []data.CallOpMapper
-		var customHandlers []data.CallOpMapper
+		var defaultHandlers []CallOpMapper
+		var customHandlers []CallOpMapper
 		var parseErr error
 
 		defaultHandlers, parseErr = loadDefaultDatastoreCallOps(dsConf.Type, dsFunctions)
@@ -152,7 +151,7 @@ func LoadAllCallOperands(dsConfs map[string]*configs.Datastore, callOperandsDir 
 	return operands, nil
 }
 
-func loadDatastoreCallOpsBytes(input []byte, dsFunctions map[string]int) ([]data.CallOpMapper, error) {
+func loadDatastoreCallOpsBytes(input []byte, dsFunctions map[string]int) ([]CallOpMapper, error) {
 	if input == nil {
 		return nil, errors.Errorf("Data must not be nil! ")
 	}
@@ -163,7 +162,7 @@ func loadDatastoreCallOpsBytes(input []byte, dsFunctions map[string]int) ([]data
 		return nil, errors.Wrap(err, "unable to parse datastore call-operands config")
 	}
 
-	result := make([]data.CallOpMapper, len(loadedConf.CallOperands))
+	result := make([]CallOpMapper, len(loadedConf.CallOperands))
 	for i, h := range loadedConf.CallOperands {
 		if h.RegisterBuiltin {
 			// Check function to be registered expects same args count as already registered function
@@ -183,7 +182,7 @@ func loadDatastoreCallOpsBytes(input []byte, dsFunctions map[string]int) ([]data
 	return result, nil
 }
 
-func loadDatastoreCallOpsFile(filePath string, dsFunctions map[string]int) ([]data.CallOpMapper, error) {
+func loadDatastoreCallOpsFile(filePath string, dsFunctions map[string]int) ([]CallOpMapper, error) {
 	if filePath == "" {
 		return nil, errors.Errorf("FilePath must not be empty! ")
 	}
@@ -196,7 +195,7 @@ func loadDatastoreCallOpsFile(filePath string, dsFunctions map[string]int) ([]da
 	return nil, errors.Wrap(ioError, "Unable to load datastore-call-operands")
 }
 
-func loadDefaultDatastoreCallOps(dsType string, dsFunctions map[string]int) ([]data.CallOpMapper, error) {
+func loadDefaultDatastoreCallOps(dsType string, dsFunctions map[string]int) ([]CallOpMapper, error) {
 	filepath := fmt.Sprintf("call-operands/%s.yml", strings.ToLower(dsType))
 	opsBytes, ioError := callOpsDir.ReadFile(filepath)
 	if ioError != nil {

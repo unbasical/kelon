@@ -6,10 +6,10 @@ import (
 
 	"github.com/alecthomas/kingpin/v2"
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/common"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"github.com/unbasical/kelon/internal/pkg/core"
 	"github.com/unbasical/kelon/internal/pkg/util"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/version"
 )
 
 //nolint:gochecknoglobals,gocritic
@@ -57,7 +57,7 @@ var (
 
 func main() {
 	app.HelpFlag.Short('h')
-	app.Version(common.Version)
+	app.Version(version.Version)
 
 	// Process args and initialize logger
 	log.SetFormatter(&log.TextFormatter{
@@ -72,7 +72,7 @@ func main() {
 	// Set log level
 	setLogLevel()
 	// Log startup log with version
-	logging.LogForComponent("main").Infof("Kelon starting with version %s...", common.Version)
+	logging.LogForComponent("main").Infof("Kelon starting with version %s...", version.Version)
 
 	config := core.KelonConfiguration{
 		ConfigPath:               configurationPath,

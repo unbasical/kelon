@@ -8,13 +8,12 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/watcher"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 // NewFileWatcher instantiates a new watcher.ConfigWatcher by loading local files.
-func NewFileWatcher(loader configs.ConfigLoader, watchPath string) watcher.ConfigWatcher {
+func NewFileWatcher(loader config.ConfigLoader, watchPath string) ConfigWatcher {
 	newWatcher := fileConfigWatcher{
 		loader:    loader,
 		watchPath: watchPath,
@@ -25,9 +24,9 @@ func NewFileWatcher(loader configs.ConfigLoader, watchPath string) watcher.Confi
 }
 
 type fileConfigWatcher struct {
-	loader    configs.ConfigLoader
+	loader    config.ConfigLoader
 	watchPath string
-	observers []func(watcher.ChangeType, *configs.ExternalConfig, error)
+	observers []func(ChangeType, *config.ExternalConfig, error)
 }
 
 func (w *fileConfigWatcher) watchForChanges() {
@@ -92,21 +91,21 @@ func isRelevantEvent(event fsnotify.Event) bool {
 }
 
 // extractChangeType maps file system changes to internal change types in order to ease observer trigger filter
-func extractChangeType(event fsnotify.Event) watcher.ChangeType {
-	var change watcher.ChangeType
+func extractChangeType(event fsnotify.Event) ChangeType {
+	var change ChangeType
 	extension := filepath.Ext(event.Name)
 	switch extension {
 	case ".rego":
-		change = watcher.ChangeRego
+		change = ChangeRego
 		log.Println("FileConfigWatcher: update observers due to REGO change: ", event)
 	case ".yml":
-		change = watcher.ChangeConf
+		change = ChangeConf
 		log.Println("FileConfigWatcher: update observers due to CONF change: ", event)
 	case ".yaml":
-		change = watcher.ChangeConf
+		change = ChangeConf
 		log.Println("FileConfigWatcher: update observers due to CONF change: ", event)
 	default:
-		change = watcher.ChangeUnknown
+		change = ChangeUnknown
 		log.Println("FileConfigWatcher: update observers due to UNKNOWN change: ", event)
 	}
 	return change
@@ -151,8 +150,8 @@ func addWatchDirsRecursive(configWatcher *fileConfigWatcher, fileWatcher *fsnoti
 }
 
 // Watch - see watcher.ConfigWatcher
-func (w *fileConfigWatcher) Watch(callback func(watcher.ChangeType, *configs.ExternalConfig, error)) {
+func (w *fileConfigWatcher) Watch(callback func(ChangeType, *config.ExternalConfig, error)) {
 	w.observers = append(w.observers, callback)
 	loaded, err := w.loader.Load()
-	callback(watcher.ChangeAll, loaded, err)
+	callback(ChangeAll, loaded, err)
 }

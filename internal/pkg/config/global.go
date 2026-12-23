@@ -1,4 +1,4 @@
-package configs
+package config
 
 import "github.com/pkg/errors"
 

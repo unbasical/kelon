@@ -1,5 +1,5 @@
-// Package common provides constants that are used within the entire application
-package common
+// Package version provides the version of the running kelon instance.
+package version
 
 // Version of the running kelon instance (probably set by CI-pipeline)
 // nolint:gocritic,gochecknoglobals

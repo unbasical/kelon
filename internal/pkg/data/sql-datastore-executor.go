@@ -7,10 +7,9 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 
 	// Import mysql dirver
 	_ "github.com/go-sql-driver/mysql"
@@ -20,11 +19,11 @@ import (
 
 type sqlDatastoreExecutor struct {
 	dbPool  *sql.DB
-	appConf *configs.AppConfig
+	appConf *config.AppConfig
 }
 
 // NewSQLDatastoreExecutor instantiates a new DatastoreExecutor, which can be used for MySQL and PostgreSQL queries.
-func NewSQLDatastoreExecutor() data.DatastoreExecutor {
+func NewSQLDatastoreExecutor() DatastoreExecutor {
 	return &sqlDatastoreExecutor{
 		dbPool:  nil,
 		appConf: nil,
@@ -32,7 +31,7 @@ func NewSQLDatastoreExecutor() data.DatastoreExecutor {
 }
 
 // Configure -- see data.DatastoreExecutor
-func (ds *sqlDatastoreExecutor) Configure(appConf *configs.AppConfig, alias string) error {
+func (ds *sqlDatastoreExecutor) Configure(appConf *config.AppConfig, alias string) error {
 	// Validate config
 	conf, e := extractAndValidateDatastore(appConf, alias)
 	if e != nil {
@@ -63,7 +62,7 @@ func (ds *sqlDatastoreExecutor) Configure(appConf *configs.AppConfig, alias stri
 }
 
 // applyMetadataConfigs sets optional connections meta configurations
-func (ds *sqlDatastoreExecutor) applyMetadataConfigs(conf *configs.Datastore, db *sql.DB) error {
+func (ds *sqlDatastoreExecutor) applyMetadataConfigs(conf *config.Datastore, db *sql.DB) error {
 	if conf.Metadata == nil {
 		return nil
 	}
@@ -95,7 +94,7 @@ func (ds *sqlDatastoreExecutor) applyMetadataConfigs(conf *configs.Datastore, db
 }
 
 // Execute -- see data.DatastoreExecutor
-func (ds *sqlDatastoreExecutor) Execute(_ context.Context, query data.DatastoreQuery) (bool, error) {
+func (ds *sqlDatastoreExecutor) Execute(_ context.Context, query DatastoreQuery) (bool, error) {
 	sqlStatement, ok := query.Statement.(string)
 	if !ok {
 		return false, errors.Errorf("Passed statement was not of type string but of type: %T", query.Statement)

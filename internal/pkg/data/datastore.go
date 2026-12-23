@@ -7,9 +7,8 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 const keyHost = "host"
@@ -20,7 +19,7 @@ const keyPassword = "password"
 
 // extractAndValidateDatastore tries to extract the datastore config via the provided alias
 // and validates the connection configuration for missing attributes
-func extractAndValidateDatastore(appConf *configs.AppConfig, alias string) (*configs.Datastore, error) {
+func extractAndValidateDatastore(appConf *config.AppConfig, alias string) (*config.Datastore, error) {
 	if appConf == nil {
 		return nil, errors.Errorf("AppConfig not configured!")
 	}
@@ -84,11 +83,11 @@ func getConnectionStringForPlatform(platform string, conn map[string]string) str
 	params := extractAndSortConnectionParameters(conn)
 
 	switch platform {
-	case data.TypePostgres:
+	case TypePostgres:
 		return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s%s", params.host, params.port, params.user, params.password, params.dbname, createConnOptionsString(params.options, " ", " "))
-	case data.TypeMysql:
+	case TypeMysql:
 		return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s%s", params.user, params.password, params.host, params.port, params.dbname, createConnOptionsString(params.options, "&", "?"))
-	case data.TypeMongo:
+	case TypeMongo:
 		return fmt.Sprintf("mongodb://%s:%s@%s:%s/%s%s", params.user, params.password, params.host, params.port, params.dbname, createConnOptionsString(params.options, "&", "?"))
 	default:
 		logging.LogForComponent("datastore").Panic(fmt.Sprintf("Platform [%s] is not a supported DatastoreTranslator!", platform))
@@ -99,9 +98,9 @@ func getConnectionStringForPlatform(platform string, conn map[string]string) str
 // getPreparePlaceholderForPlatform returns the platform specific placeholder for prepared statements
 func getPreparePlaceholderForPlatform(platform string, argCounter int) string {
 	switch platform {
-	case data.TypePostgres:
+	case TypePostgres:
 		return fmt.Sprintf("$%d", argCounter)
-	case data.TypeMysql:
+	case TypeMysql:
 		return "?"
 	default:
 		logging.LogForComponent("datastore").Panic(fmt.Sprintf("Platform [%s] is not a supported for prepared statements!", platform))

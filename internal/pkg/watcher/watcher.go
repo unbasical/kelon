@@ -1,7 +1,7 @@
 // Package watcher contains components that are used for configuration reloading of kelon.
 package watcher
 
-import "github.com/unbasical/kelon/configs"
+import "github.com/unbasical/kelon/internal/pkg/config"
 
 // ConfigWatcher is the interface that manages configuration reloading.
 //
@@ -10,7 +10,7 @@ type ConfigWatcher interface {
 
 	// Watch will monitor for configuration changes and calls the passed callback procedure every
 	// time the config changes.
-	Watch(callback func(ChangeType, *configs.ExternalConfig, error))
+	Watch(callback func(ChangeType, *config.ExternalConfig, error))
 }
 
 // ChangeType represent the type of changes that can occur during Watch()

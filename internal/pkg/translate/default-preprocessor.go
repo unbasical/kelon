@@ -7,7 +7,7 @@ import (
 
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 type preprocessedQuery struct {

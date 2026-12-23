@@ -10,11 +10,11 @@ import (
 	extauthz "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/api"
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/opa"
+	"github.com/unbasical/kelon/internal/pkg/api"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/opa"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -31,7 +31,7 @@ type Config struct {
 
 type envoyExtAuthzGrpcServer struct {
 	cfg                 Config
-	appConf             *configs.AppConfig
+	appConf             *config.AppConfig
 	server              *grpc.Server
 	compiler            *opa.PolicyCompiler
 	preparedQueryDoOnce *sync.Once
@@ -39,7 +39,7 @@ type envoyExtAuthzGrpcServer struct {
 
 type envoyProxy struct {
 	configured bool
-	appConf    *configs.AppConfig
+	appConf    *config.AppConfig
 	config     *api.ClientProxyConfig
 	envoy      *envoyExtAuthzGrpcServer
 }
@@ -68,7 +68,7 @@ func NewEnvoyProxy(config Config) api.ClientProxy {
 }
 
 // Configure - see api.ClientProxy
-func (proxy *envoyProxy) Configure(_ context.Context, appConf *configs.AppConfig, serverConf *api.ClientProxyConfig) error {
+func (proxy *envoyProxy) Configure(_ context.Context, appConf *config.AppConfig, serverConf *api.ClientProxyConfig) error {
 	// Exit if already configured
 	if proxy.configured {
 		return nil

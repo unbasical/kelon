@@ -7,10 +7,9 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"github.com/unbasical/kelon/internal/pkg/util"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
 )
 
 // entityPaths is just a utility type alias
@@ -20,7 +19,7 @@ type entityPaths = map[string]map[string][]string
 type callOperands = map[string]func(args ...string) (string, error)
 
 type mongoDatastoreTranslator struct {
-	appConf     *configs.AppConfig
+	appConf     *config.AppConfig
 	alias       string
 	entityPaths entityPaths
 	callOps     callOperands
@@ -33,7 +32,7 @@ type mongoQueryResult struct {
 }
 
 // NewMongoDatastoreTranslator Returns a new data.DatastoreTranslator which is able to connect to MongoDB databases.
-func NewMongoDatastoreTranslator() data.DatastoreTranslator {
+func NewMongoDatastoreTranslator() DatastoreTranslator {
 	return &mongoDatastoreTranslator{
 		appConf:    nil,
 		alias:      "",
@@ -42,7 +41,7 @@ func NewMongoDatastoreTranslator() data.DatastoreTranslator {
 	}
 }
 
-func (ds *mongoDatastoreTranslator) Configure(appConf *configs.AppConfig, alias string) error {
+func (ds *mongoDatastoreTranslator) Configure(appConf *config.AppConfig, alias string) error {
 	// Exit if already configured
 	if ds.configured {
 		return nil
@@ -86,9 +85,9 @@ func (ds *mongoDatastoreTranslator) Configure(appConf *configs.AppConfig, alias 
 	return nil
 }
 
-func (ds *mongoDatastoreTranslator) Execute(_ context.Context, query data.Node) (data.DatastoreQuery, error) {
+func (ds *mongoDatastoreTranslator) Execute(_ context.Context, query Node) (DatastoreQuery, error) {
 	if !ds.configured {
-		return data.DatastoreQuery{}, errors.Errorf("MongoDatastoreTranslator: Datastore was not configured! Please call Configure().")
+		return DatastoreQuery{}, errors.Errorf("MongoDatastoreTranslator: Datastore was not configured! Please call Configure().")
 	}
 	logging.LogForComponent("mongoDatastoreTranslator").Debugf("TRANSLATING QUERY: ==================%+v==================", query.String())
 
@@ -96,11 +95,11 @@ func (ds *mongoDatastoreTranslator) Execute(_ context.Context, query data.Node) 
 	t := newMongoTranslator()
 	statement, err := t.Translate(query, ds.entityPaths, ds.callOps)
 	if err != nil {
-		return data.DatastoreQuery{}, err
+		return DatastoreQuery{}, err
 	}
 
 	logging.LogForComponent("mongoDatastoreTranslator").Debugf("EXECUTING STATEMENT: ==================%s==================\n", statement)
-	return data.DatastoreQuery{Statement: statement}, nil
+	return DatastoreQuery{Statement: statement}, nil
 }
 
 var entityMatcher = regexp.MustCompile(`\{\{(.*?)}}`)
@@ -128,31 +127,31 @@ func newMongoTranslator() *mongoTranslator {
 	}
 }
 
-func (t *mongoTranslator) Translate(input data.Node, entityPaths entityPaths, callOps callOperands) (map[string]string, error) {
+func (t *mongoTranslator) Translate(input Node, entityPaths entityPaths, callOps callOperands) (map[string]string, error) {
 	t.entityPaths = entityPaths
 	t.callOps = callOps
 
-	err := input.Walk(func(node data.Node) error {
+	err := input.Walk(func(node Node) error {
 		switch n := node.(type) {
-		case data.Union:
+		case Union:
 			return t.walkUnion()
-		case data.Query:
+		case Query:
 			return t.walkQuery()
-		case data.Link:
+		case Link:
 			return t.walkLink()
-		case data.Condition:
+		case Condition:
 			return t.walkCondition()
-		case data.Conjunction:
+		case Conjunction:
 			return t.walkConjunction()
-		case data.Attribute:
+		case Attribute:
 			return t.walkAttribute(n)
-		case data.Call:
+		case Call:
 			return t.walkCall()
-		case data.Operator:
+		case Operator:
 			return t.walkOperator(n)
-		case data.Entity:
+		case Entity:
 			return t.walkEntity(n)
-		case data.Constant:
+		case Constant:
 			return t.walkConstant(n)
 		default:
 
@@ -264,7 +263,7 @@ func (t *mongoTranslator) walkConjunction() error {
 	return nil
 }
 
-func (t *mongoTranslator) walkAttribute(a data.Attribute) error {
+func (t *mongoTranslator) walkAttribute(a Attribute) error {
 	// Expected stack:  top -> [entity, ...]
 	var entity string
 	entity, err := t.entities.Pop()
@@ -323,17 +322,17 @@ func (t *mongoTranslator) walkCall() error {
 	return nil
 }
 
-func (t *mongoTranslator) walkOperator(o data.Operator) error {
+func (t *mongoTranslator) walkOperator(o Operator) error {
 	t.operands.Push([]string{})
 	return util.AppendToTop(&t.operands, o.String())
 }
 
-func (t *mongoTranslator) walkEntity(e data.Entity) error {
+func (t *mongoTranslator) walkEntity(e Entity) error {
 	t.entities.Push(e.String())
 	return nil
 }
 
-func (t *mongoTranslator) walkConstant(c data.Constant) error {
+func (t *mongoTranslator) walkConstant(c Constant) error {
 	if c.IsNumeric {
 		return util.AppendToTop(&t.operands, c.String())
 	}

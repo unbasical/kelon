@@ -3,7 +3,7 @@ package util
 
 import (
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 // Stack implementation with generics

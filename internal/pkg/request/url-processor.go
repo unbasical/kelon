@@ -6,14 +6,13 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 type urlProcessor struct {
-	appConf    *configs.AppConfig
-	config     *request.PathProcessorConfig
+	appConf    *config.AppConfig
+	config     *PathProcessorConfig
 	configured bool
 }
 
@@ -24,7 +23,7 @@ type URLProcessorInput struct {
 }
 
 // NewURLProcessor returns a UrlProcessor instance implementing request.PathProcessor.
-func NewURLProcessor() request.PathProcessor {
+func NewURLProcessor() PathProcessor {
 	return &urlProcessor{
 		appConf:    nil,
 		config:     nil,
@@ -32,7 +31,7 @@ func NewURLProcessor() request.PathProcessor {
 	}
 }
 
-func (processor *urlProcessor) Configure(appConf *configs.AppConfig, processorConf *request.PathProcessorConfig) error {
+func (processor *urlProcessor) Configure(appConf *config.AppConfig, processorConf *PathProcessorConfig) error {
 	// Exit if already configured
 	if processor.configured {
 		return nil
@@ -54,7 +53,7 @@ func (processor *urlProcessor) Configure(appConf *configs.AppConfig, processorCo
 	return nil
 }
 
-func (processor *urlProcessor) Process(input any) (*request.PathProcessorOutput, error) {
+func (processor *urlProcessor) Process(input any) (*PathProcessorOutput, error) {
 	if !processor.configured {
 		return nil, errors.Errorf("UrlProcessor was not configured! Please call Configure(). ")
 	}
@@ -71,7 +70,7 @@ func (processor *urlProcessor) Process(input any) (*request.PathProcessorOutput,
 	}
 }
 
-func (processor *urlProcessor) handleInput(input *URLProcessorInput) (*request.PathProcessorOutput, error) {
+func (processor *urlProcessor) handleInput(input *URLProcessorInput) (*PathProcessorOutput, error) {
 	// Parse base pathSegments
 	pathSegments := strings.Split(strings.Trim(input.URL.Path, "/"), "/")
 
@@ -92,7 +91,7 @@ func (processor *urlProcessor) handleInput(input *URLProcessorInput) (*request.P
 	if err != nil {
 		return nil, errors.Wrap(err, "UrlProcessor: Error during path mapping.")
 	}
-	output := request.PathProcessorOutput{
+	output := PathProcessorOutput{
 		Datastores:     out.Datastores,
 		Package:        out.Package,
 		Authentication: out.Authentication,

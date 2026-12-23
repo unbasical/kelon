@@ -5,9 +5,8 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 // loggingDatastoreExecutor implements the DatastoreExecutor interface by logging the data.DatastoreQuery
@@ -16,12 +15,12 @@ type loggingDatastoreExecutor struct {
 	alias      string
 	writer     io.Writer
 	configured bool
-	appConf    *configs.AppConfig
+	appConf    *config.AppConfig
 }
 
 // NewLoggingDatastoreExecutor instantiates a new DatastoreExecutor, which logs the queries instead of
 // executing it against a database.
-func NewLoggingDatastoreExecutor(writer io.Writer) data.DatastoreExecutor {
+func NewLoggingDatastoreExecutor(writer io.Writer) DatastoreExecutor {
 	return &loggingDatastoreExecutor{
 		writer:  writer,
 		appConf: nil,
@@ -29,7 +28,7 @@ func NewLoggingDatastoreExecutor(writer io.Writer) data.DatastoreExecutor {
 }
 
 // Configure -- see data.DatastoreExecutor
-func (ds *loggingDatastoreExecutor) Configure(appConf *configs.AppConfig, alias string) error {
+func (ds *loggingDatastoreExecutor) Configure(appConf *config.AppConfig, alias string) error {
 	if ds.configured {
 		return nil
 	}
@@ -42,7 +41,7 @@ func (ds *loggingDatastoreExecutor) Configure(appConf *configs.AppConfig, alias 
 }
 
 // Execute -- see data.DatastoreExecutor
-func (ds *loggingDatastoreExecutor) Execute(_ context.Context, query data.DatastoreQuery) (bool, error) {
+func (ds *loggingDatastoreExecutor) Execute(_ context.Context, query DatastoreQuery) (bool, error) {
 	if ds.writer != nil {
 		queryData := make(map[string]any)
 		queryData["query"] = query.Statement

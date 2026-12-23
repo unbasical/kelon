@@ -6,23 +6,22 @@ import (
 
 	"github.com/open-policy-agent/opa/v1/rego"
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
-	"github.com/unbasical/kelon/pkg/translate"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/data"
 )
 
 const spanNameDatastoreQuery string = "datastore.query"
 
 type astTranslator struct {
-	appConf    *configs.AppConfig
-	config     *translate.AstTranslatorConfig
+	appConf    *config.AppConfig
+	config     *AstTranslatorConfig
 	configured bool
 }
 
 // NewAstTranslator creates a new instance of the default translate.AstTranslator.
-func NewAstTranslator() translate.AstTranslator {
+func NewAstTranslator() AstTranslator {
 	return &astTranslator{
 		appConf:    nil,
 		config:     nil,
@@ -31,7 +30,7 @@ func NewAstTranslator() translate.AstTranslator {
 }
 
 // Configure - see translate.AstTranslator.
-func (trans *astTranslator) Configure(appConf *configs.AppConfig, transConf *translate.AstTranslatorConfig) error {
+func (trans *astTranslator) Configure(appConf *config.AppConfig, transConf *AstTranslatorConfig) error {
 	// Exit if already configured
 	if trans.configured {
 		return nil

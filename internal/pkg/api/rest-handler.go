@@ -20,11 +20,11 @@ import (
 	"github.com/open-policy-agent/opa/v1/util"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	internalErrors "github.com/unbasical/kelon/pkg/errors"
-	"github.com/unbasical/kelon/pkg/opa"
-	"github.com/unbasical/kelon/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	internalErrors "github.com/unbasical/kelon/internal/pkg/errors"
+	"github.com/unbasical/kelon/internal/pkg/opa"
+	"github.com/unbasical/kelon/internal/pkg/request"
 )
 
 type apiError struct {

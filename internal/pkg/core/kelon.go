@@ -11,22 +11,17 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/configs"
-	apiInt "github.com/unbasical/kelon/internal/pkg/api"
+	"github.com/unbasical/kelon/internal/pkg/api"
 	"github.com/unbasical/kelon/internal/pkg/api/envoy"
 	"github.com/unbasical/kelon/internal/pkg/builtins"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"github.com/unbasical/kelon/internal/pkg/data"
-	opaInt "github.com/unbasical/kelon/internal/pkg/opa"
-	requestInt "github.com/unbasical/kelon/internal/pkg/request"
-	translateInt "github.com/unbasical/kelon/internal/pkg/translate"
-	watcherInt "github.com/unbasical/kelon/internal/pkg/watcher"
-	"github.com/unbasical/kelon/pkg/api"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/opa"
-	"github.com/unbasical/kelon/pkg/request"
-	"github.com/unbasical/kelon/pkg/telemetry"
-	"github.com/unbasical/kelon/pkg/translate"
-	"github.com/unbasical/kelon/pkg/watcher"
+	"github.com/unbasical/kelon/internal/pkg/opa"
+	"github.com/unbasical/kelon/internal/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/telemetry"
+	"github.com/unbasical/kelon/internal/pkg/translate"
+	"github.com/unbasical/kelon/internal/pkg/watcher"
 )
 
 type KelonConfiguration struct {
@@ -97,7 +92,7 @@ func (k *Kelon) Start() {
 	}
 
 	// Init config loader
-	configLoader := configs.FileConfigLoader{
+	configLoader := config.FileConfigLoader{
 		FilePath: *k.config.ConfigPath,
 	}
 
@@ -107,7 +102,7 @@ func (k *Kelon) Start() {
 	k.stopOnSIGTERM()
 }
 
-func (k *Kelon) onConfigLoaded(change watcher.ChangeType, loadedConf *configs.ExternalConfig, err error) {
+func (k *Kelon) onConfigLoaded(change watcher.ChangeType, loadedConf *config.ExternalConfig, err error) {
 	if err != nil {
 		k.logger.Fatalln("Unable to parse configuration: ", err.Error())
 	}
@@ -117,11 +112,11 @@ func (k *Kelon) onConfigLoaded(change watcher.ChangeType, loadedConf *configs.Ex
 	if change == watcher.ChangeAll {
 		// Configure application
 		var (
-			config     = new(configs.AppConfig)
-			compiler   = opaInt.NewPolicyCompiler()
-			parser     = requestInt.NewURLProcessor()
-			mapper     = requestInt.NewPathMapper()
-			translator = translateInt.NewAstTranslator()
+			config     = new(config.AppConfig)
+			compiler   = opa.NewPolicyCompiler()
+			parser     = request.NewURLProcessor()
+			mapper     = request.NewPathMapper()
+			translator = translate.NewAstTranslator()
 		)
 
 		// Build config
@@ -182,19 +177,19 @@ func (k *Kelon) makeTelemetryTraceProvider(ctx context.Context) telemetry.TraceP
 	return telemetry.NewNoopTraceProvider()
 }
 
-func (k *Kelon) makeConfigWatcher(configLoader configs.FileConfigLoader, configWatcherPath *string) {
+func (k *Kelon) makeConfigWatcher(configLoader config.FileConfigLoader, configWatcherPath *string) {
 	if k.config.RegoDir == nil || *k.config.RegoDir == "" {
-		k.configWatcher = watcherInt.NewSimple(configLoader)
+		k.configWatcher = watcher.NewSimple(configLoader)
 	} else {
 		// Set configWatcherPath to rego path by default
 		if configWatcherPath == nil || *configWatcherPath == "" {
 			configWatcherPath = k.config.RegoDir
 		}
-		k.configWatcher = watcherInt.NewFileWatcher(configLoader, *configWatcherPath)
+		k.configWatcher = watcher.NewFileWatcher(configLoader, *configWatcherPath)
 	}
 }
 
-func (k *Kelon) loadCallOperands(appConfig *configs.AppConfig) {
+func (k *Kelon) loadCallOperands(appConfig *config.AppConfig) {
 	ops, err := data.LoadAllCallOperands(appConfig.Datastores, k.config.OperandDir)
 	if err != nil {
 		k.logger.Fatalln(err.Error())
@@ -202,9 +197,9 @@ func (k *Kelon) loadCallOperands(appConfig *configs.AppConfig) {
 	appConfig.CallOperands = ops
 }
 
-func (k *Kelon) startNewRestProxy(ctx context.Context, appConfig *configs.AppConfig, serverConf *api.ClientProxyConfig) {
+func (k *Kelon) startNewRestProxy(ctx context.Context, appConfig *config.AppConfig, serverConf *api.ClientProxyConfig) {
 	// Create Rest proxy and start
-	k.proxy = apiInt.NewRestProxy(*k.config.PathPrefix, *k.config.Port)
+	k.proxy = api.NewRestProxy(*k.config.PathPrefix, *k.config.Port)
 	if err := k.proxy.Configure(ctx, appConfig, serverConf); err != nil {
 		k.logger.Fatalln(err.Error())
 	}
@@ -214,7 +209,7 @@ func (k *Kelon) startNewRestProxy(ctx context.Context, appConfig *configs.AppCon
 	}
 }
 
-func (k *Kelon) startNewEnvoyProxy(ctx context.Context, appConfig *configs.AppConfig, serverConf *api.ClientProxyConfig) {
+func (k *Kelon) startNewEnvoyProxy(ctx context.Context, appConfig *config.AppConfig, serverConf *api.ClientProxyConfig) {
 	if *k.config.EnvoyPort == *k.config.Port {
 		k.logger.Panic("Cannot start envoyProxy proxy and rest proxy on same port!")
 	}
@@ -235,7 +230,7 @@ func (k *Kelon) startNewEnvoyProxy(ctx context.Context, appConfig *configs.AppCo
 	}
 }
 
-func (k *Kelon) makeServerConfig(compiler opa.PolicyCompiler, parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *configs.ExternalConfig) api.ClientProxyConfig {
+func (k *Kelon) makeServerConfig(compiler opa.PolicyCompiler, parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *config.ExternalConfig) api.ClientProxyConfig {
 	// Build server config
 	serverConf := api.ClientProxyConfig{
 		Compiler: &compiler,

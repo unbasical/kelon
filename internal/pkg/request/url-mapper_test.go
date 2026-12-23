@@ -6,21 +6,20 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/config"
 )
 
 func TestPathMapper_Map(t *testing.T) {
-	postOnly := []*configs.APIMapping{
+	postOnly := []*config.APIMapping{
 		{Path: "/v1/namespaces$", Package: "create", Methods: []string{"POST"}},
 	}
-	lowercaseMethods := []*configs.APIMapping{
+	lowercaseMethods := []*config.APIMapping{
 		{Path: "/apps/[\\d]+", Package: "apps", Methods: []string{"get", "delete"}},
 	}
-	noMethods := []*configs.APIMapping{
+	noMethods := []*config.APIMapping{
 		{Path: "/apps/.*", Package: "apps"},
 	}
-	specificAndDefault := []*configs.APIMapping{
+	specificAndDefault := []*config.APIMapping{
 		{Path: "/apps/[\\d]+", Package: "any"},
 		{Path: "/apps/[\\d]+", Package: "get", Methods: []string{"GET"}},
 	}
@@ -28,7 +27,7 @@ func TestPathMapper_Map(t *testing.T) {
 	type testCase struct {
 		name        string
 		prefix      string
-		mappings    []*configs.APIMapping
+		mappings    []*config.APIMapping
 		method      string
 		path        string
 		wantPackage string // empty: want request.PathNotFoundError
@@ -59,7 +58,7 @@ func TestPathMapper_Map(t *testing.T) {
 			out, err := mapRequest(t, mapper, tt.method, tt.path)
 
 			if tt.wantPackage == "" {
-				assert.ErrorAs(t, err, new(request.PathNotFoundError))
+				assert.ErrorAs(t, err, new(PathNotFoundError))
 				return
 			}
 			require.NoError(t, err)
@@ -68,11 +67,11 @@ func TestPathMapper_Map(t *testing.T) {
 	}
 }
 
-func newConfiguredMapper(t *testing.T, prefix string, mappings ...*configs.APIMapping) *pathMapper {
+func newConfiguredMapper(t *testing.T, prefix string, mappings ...*config.APIMapping) *pathMapper {
 	t.Helper()
 	enabled := true
-	mapper := &pathMapper{appConf: &configs.AppConfig{ExternalConfig: configs.ExternalConfig{
-		APIMappings: []*configs.DatastoreAPIMapping{{
+	mapper := &pathMapper{appConf: &config.AppConfig{ExternalConfig: config.ExternalConfig{
+		APIMappings: []*config.DatastoreAPIMapping{{
 			Prefix:         prefix,
 			Authentication: &enabled,
 			Authorization:  &enabled,
@@ -86,7 +85,7 @@ func newConfiguredMapper(t *testing.T, prefix string, mappings ...*configs.APIMa
 	return mapper
 }
 
-func mapRequest(t *testing.T, mapper *pathMapper, method, path string) (*request.MapperOutput, error) {
+func mapRequest(t *testing.T, mapper *pathMapper, method, path string) (*MapperOutput, error) {
 	t.Helper()
 	return mapper.Map(&pathMapperInput{Method: method, URL: &url.URL{Path: path}})
 }

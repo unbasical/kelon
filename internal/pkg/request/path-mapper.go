@@ -5,7 +5,7 @@ package request
 import (
 	"fmt"
 
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
 )
 
 // PathMapper is the interface that maps an incoming path to a Datastore and a Package.
@@ -15,7 +15,7 @@ type PathMapper interface {
 
 	// Configure the PathMapper and returns nil or any encountered error during processors configuration.
 	// Please note that Configure has to be called once before the component can be used (Otherwise Map() will return an error)!
-	Configure(appConf *configs.AppConfig) error
+	Configure(appConf *config.AppConfig) error
 
 	// Map an incoming path to a Datastore and a Package.
 	//

@@ -6,24 +6,23 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"github.com/unbasical/kelon/internal/pkg/util"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
 )
 
 type sqlDatastoreTranslator struct {
-	appConf    *configs.AppConfig
+	appConf    *config.AppConfig
 	alias      string
 	platform   string
 	conn       map[string]string
-	schemas    map[string]*configs.EntitySchema
+	schemas    map[string]*config.EntitySchema
 	callOps    callOperands
 	configured bool
 }
 
 // NewSQLDatastoreTranslator returns a new data.DatastoreTranslator which is able to connect to PostgreSQL and MySQL databases.
-func NewSQLDatastoreTranslator() data.DatastoreTranslator {
+func NewSQLDatastoreTranslator() DatastoreTranslator {
 	return &sqlDatastoreTranslator{
 		appConf:    nil,
 		alias:      "",
@@ -32,7 +31,7 @@ func NewSQLDatastoreTranslator() data.DatastoreTranslator {
 	}
 }
 
-func (ds *sqlDatastoreTranslator) Configure(appConf *configs.AppConfig, alias string) error {
+func (ds *sqlDatastoreTranslator) Configure(appConf *config.AppConfig, alias string) error {
 	// Exit if already configured
 	if ds.configured {
 		return nil
@@ -76,9 +75,9 @@ func (ds *sqlDatastoreTranslator) Configure(appConf *configs.AppConfig, alias st
 	return nil
 }
 
-func (ds *sqlDatastoreTranslator) Execute(_ context.Context, query data.Node) (data.DatastoreQuery, error) {
+func (ds *sqlDatastoreTranslator) Execute(_ context.Context, query Node) (DatastoreQuery, error) {
 	if !ds.configured {
-		return data.DatastoreQuery{}, errors.Errorf("SqlDatastoreTranslator: DatastoreTranslator was not configured! Please call Configure(). ")
+		return DatastoreQuery{}, errors.Errorf("SqlDatastoreTranslator: DatastoreTranslator was not configured! Please call Configure(). ")
 	}
 	logging.LogForComponent("sqlDatastoreTranslator").Debugf("TRANSLATING QUERY: ==================%+v==================", query.String())
 
@@ -86,17 +85,17 @@ func (ds *sqlDatastoreTranslator) Execute(_ context.Context, query data.Node) (d
 	t := newSqlTranslator()
 	statement, params, err := t.Translate(query, ds.platform, ds.callOps, ds.schemas)
 	if err != nil {
-		return data.DatastoreQuery{}, errors.Wrapf(err, "SqlDatastoreTranslator: Translate failed for datastore with alias %s - query: %s", ds.alias, query)
+		return DatastoreQuery{}, errors.Wrapf(err, "SqlDatastoreTranslator: Translate failed for datastore with alias %s - query: %s", ds.alias, query)
 	}
 
 	logging.LogForComponent("sqlDatastoreTranslator").Debugf("EXECUTING STATEMENT: ==================%s==================\nPARAMS: %+v", statement, params)
-	return data.DatastoreQuery{Statement: statement, Parameters: params}, nil
+	return DatastoreQuery{Statement: statement, Parameters: params}, nil
 }
 
 type sqlTranslator struct {
 	platform  string
 	callOps   callOperands
-	schemas   map[string]*configs.EntitySchema
+	schemas   map[string]*config.EntitySchema
 	query     util.Stack[string]
 	selects   util.Stack[string]
 	entities  util.Stack[string]
@@ -110,34 +109,34 @@ func newSqlTranslator() *sqlTranslator {
 	return &sqlTranslator{}
 }
 
-func (t *sqlTranslator) Translate(input data.Node, platform string, callOps callOperands, schemas map[string]*configs.EntitySchema) (string, []any, error) {
+func (t *sqlTranslator) Translate(input Node, platform string, callOps callOperands, schemas map[string]*config.EntitySchema) (string, []any, error) {
 	t.platform = platform
 	t.callOps = callOps
 	t.schemas = schemas
 
-	err := input.Walk(func(node data.Node) error {
+	err := input.Walk(func(node Node) error {
 		switch n := node.(type) {
-		case data.Union:
+		case Union:
 			return t.walkUnion()
-		case data.Query:
+		case Query:
 			return t.walkQuery()
-		case data.Link:
+		case Link:
 			return t.walkLink()
-		case data.Condition:
+		case Condition:
 			return t.walkCondition()
-		case data.Conjunction:
+		case Conjunction:
 			return t.walkConjunction()
-		case data.Disjunction:
+		case Disjunction:
 			return t.walkDisjunction()
-		case data.Attribute:
+		case Attribute:
 			return t.walkAttribute(n)
-		case data.Call:
+		case Call:
 			return t.walkCall()
-		case data.Operator:
+		case Operator:
 			return t.walkOperator(n)
-		case data.Entity:
+		case Entity:
 			return t.walkEntity(n)
-		case data.Constant:
+		case Constant:
 			return t.walkConstant(n)
 		default:
 			return errors.Errorf("Unexpected input: %T -> %+v", n, n)
@@ -232,7 +231,7 @@ func (t *sqlTranslator) walkDisjunction() error {
 	return nil
 }
 
-func (t *sqlTranslator) walkAttribute(a data.Attribute) error {
+func (t *sqlTranslator) walkAttribute(a Attribute) error {
 	// Expected stack:  top -> [entity, ...]
 	entity, err := t.entities.Pop()
 	if err != nil {
@@ -276,12 +275,12 @@ func (t *sqlTranslator) walkCall() error {
 	return nil
 }
 
-func (t *sqlTranslator) walkOperator(o data.Operator) error {
+func (t *sqlTranslator) walkOperator(o Operator) error {
 	t.operands.Push([]string{})
 	return util.AppendToTop(&t.operands, o.String())
 }
 
-func (t *sqlTranslator) walkEntity(e data.Entity) error {
+func (t *sqlTranslator) walkEntity(e Entity) error {
 	schema, entity, schemaError := t.findSchemaForEntity(e.String())
 	if schemaError != nil {
 		return schemaError
@@ -296,12 +295,12 @@ func (t *sqlTranslator) walkEntity(e data.Entity) error {
 	return nil
 }
 
-func (t *sqlTranslator) walkConstant(c data.Constant) error {
+func (t *sqlTranslator) walkConstant(c Constant) error {
 	t.values = append(t.values, c.String())
 	return util.AppendToTop(&t.operands, getPreparePlaceholderForPlatform(t.platform, len(t.values)))
 }
 
-func (t *sqlTranslator) findSchemaForEntity(search string) (string, *configs.Entity, error) {
+func (t *sqlTranslator) findSchemaForEntity(search string) (string, *config.Entity, error) {
 	// Find custom mapping
 	for schema, es := range t.schemas {
 		if found, entity := es.ContainsEntity(search); found {
@@ -309,5 +308,5 @@ func (t *sqlTranslator) findSchemaForEntity(search string) (string, *configs.Ent
 		}
 	}
 	err := errors.Errorf("no schema found for entity %s", search)
-	return "", &configs.Entity{}, err
+	return "", &config.Entity{}, err
 }

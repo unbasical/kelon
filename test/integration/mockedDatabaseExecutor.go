@@ -11,10 +11,9 @@ import (
 	"testing"
 
 	"github.com/pkg/errors"
-
 	"github.com/stretchr/testify/mock"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/data"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -144,7 +143,7 @@ func (m *MockedDatastoreExecutor) assertStrings(expected, got string) bool {
 }
 
 // Configure - see data.DatastoreExecutor
-func (m *MockedDatastoreExecutor) Configure(appConf *configs.AppConfig, alias string) error {
+func (m *MockedDatastoreExecutor) Configure(appConf *config.AppConfig, alias string) error {
 	args := m.Called(appConf, alias)
 	return args.Error(0)
 }

@@ -1,12 +1,11 @@
 package watcher
 
 import (
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/watcher"
+	"github.com/unbasical/kelon/internal/pkg/config"
 )
 
 // Implements pkg.watcher.ConfigWatcher by loading local files.
-func NewSimple(loader configs.ConfigLoader) watcher.ConfigWatcher {
+func NewSimple(loader config.ConfigLoader) ConfigWatcher {
 	newWatcher := simpleConfigWatcher{
 		loader: loader,
 	}
@@ -14,11 +13,11 @@ func NewSimple(loader configs.ConfigLoader) watcher.ConfigWatcher {
 }
 
 type simpleConfigWatcher struct {
-	loader configs.ConfigLoader
+	loader config.ConfigLoader
 }
 
 // See pkg.watcher.ConfigWatcher
-func (w *simpleConfigWatcher) Watch(callback func(watcher.ChangeType, *configs.ExternalConfig, error)) {
+func (w *simpleConfigWatcher) Watch(callback func(ChangeType, *config.ExternalConfig, error)) {
 	loaded, err := w.loader.Load()
-	callback(watcher.ChangeAll, loaded, err)
+	callback(ChangeAll, loaded, err)
 }

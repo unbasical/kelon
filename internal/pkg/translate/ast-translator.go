@@ -8,8 +8,8 @@ import (
 	"context"
 
 	"github.com/open-policy-agent/opa/v1/rego"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/data"
 )
 
 // AstTranslatorConfig contains all configuration needed by a single translate.AstTranslator to run.
@@ -34,7 +34,7 @@ type AstTranslator interface {
 	// Please note that Configure has to be called once before the component can be used (Otherwise Process() will return an error)!
 	//
 	// If any sub-component or the AstTranslator itself fails during this process, the encountered error will be returned (otherwise nil).
-	Configure(appConf *configs.AppConfig, transConf *AstTranslatorConfig) error
+	Configure(appConf *config.AppConfig, transConf *AstTranslatorConfig) error
 
 	// Process evaluates a list of partial evaluated OPA-queries by generally translating them to a AST with root-node of type data.Node.
 	// This AST is then handed over to a DatastoreTranslator to be translated into a datastore-native query which will be executed and interpreted as a final decision (Allow/Deny).

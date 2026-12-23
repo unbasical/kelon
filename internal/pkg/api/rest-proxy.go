@@ -8,18 +8,17 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/api"
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 type restProxy struct {
 	pathPrefix string
 	port       uint32
 	configured bool
-	appConf    *configs.AppConfig
-	config     *api.ClientProxyConfig
+	appConf    *config.AppConfig
+	config     *ClientProxyConfig
 	router     *http.ServeMux
 	server     *http.Server
 
@@ -27,7 +26,7 @@ type restProxy struct {
 }
 
 // Implements api.ClientProxy by providing OPA's Data-REST-API.
-func NewRestProxy(pathPrefix string, port uint32) api.ClientProxy {
+func NewRestProxy(pathPrefix string, port uint32) ClientProxy {
 	return &restProxy{
 		pathPrefix: pathPrefix,
 		port:       port,
@@ -39,7 +38,7 @@ func NewRestProxy(pathPrefix string, port uint32) api.ClientProxy {
 }
 
 // See Configure() of api.ClientProxy
-func (proxy *restProxy) Configure(_ context.Context, appConf *configs.AppConfig, serverConf *api.ClientProxyConfig) error {
+func (proxy *restProxy) Configure(_ context.Context, appConf *config.AppConfig, serverConf *ClientProxyConfig) error {
 	// Exit if already configured
 	if proxy.configured {
 		return nil

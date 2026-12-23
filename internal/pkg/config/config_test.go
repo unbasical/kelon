@@ -1,17 +1,17 @@
-package configs_test
+package config_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
 )
 
 //nolint:gochecknoglobals,gocritic
-var wantedExternalConfig = configs.ExternalConfig{
-	Global: configs.Global{
-		Input: configs.Input{
-			HeaderMapping: []*configs.HeaderMapping{
+var wantedExternalConfig = config.ExternalConfig{
+	Global: config.Global{
+		Input: config.Input{
+			HeaderMapping: []*config.HeaderMapping{
 				{
 					Name:  "Foo",
 					Alias: "Foo",
@@ -23,13 +23,13 @@ var wantedExternalConfig = configs.ExternalConfig{
 			},
 		},
 	},
-	APIMappings: []*configs.DatastoreAPIMapping{
+	APIMappings: []*config.DatastoreAPIMapping{
 		{
 			Prefix:         "/api",
 			Datastores:     []string{"mysql"},
 			Authorization:  &boolFalse,
 			Authentication: &boolTrue,
-			Mappings: []*configs.APIMapping{
+			Mappings: []*config.APIMapping{
 				{
 					Path:    "/.*",
 					Package: "default",
@@ -51,7 +51,7 @@ var wantedExternalConfig = configs.ExternalConfig{
 			},
 		},
 	},
-	Datastores: map[string]*configs.Datastore{
+	Datastores: map[string]*config.Datastore{
 		"mysql": {
 			Type: "mysql",
 			Connection: map[string]string{
@@ -75,10 +75,10 @@ var wantedExternalConfig = configs.ExternalConfig{
 			},
 		},
 	},
-	DatastoreSchemas: map[string]map[string]*configs.EntitySchema{
+	DatastoreSchemas: map[string]map[string]*config.EntitySchema{
 		"mysql": {
 			"appstore": {
-				Entities: []*configs.Entity{
+				Entities: []*config.Entity{
 					{
 						Name: "users",
 					},
@@ -100,7 +100,7 @@ var boolFalse = false
 var boolTrue = true
 
 func TestLoadConfigFromFile(t *testing.T) {
-	result, err := configs.FileConfigLoader{
+	result, err := config.FileConfigLoader{
 		FilePath: "./testdata/valid.yml",
 	}.Load()
 
@@ -112,28 +112,28 @@ func TestLoadConfigFromFile(t *testing.T) {
 }
 
 func TestLoadNotExistingDatastoreFile(t *testing.T) {
-	_, err := configs.FileConfigLoader{
+	_, err := config.FileConfigLoader{
 		FilePath: "./config-not-existing.yml",
 	}.Load()
 	assert.EqualError(t, err, "open ./config-not-existing.yml: no such file or directory")
 }
 
 func TestLoadAmbiguousEntitiesDatastoreFile(t *testing.T) {
-	_, err := configs.FileConfigLoader{
+	_, err := config.FileConfigLoader{
 		FilePath: "./testdata/datastore_ambiguous_entities.yml",
 	}.Load()
 	assert.EqualError(t, err, "loaded invalid configuration: The entity \"mysql.appstore.irrelevant\" collides with entity \"mysql.appstore.users\"!")
 }
 
 func TestLoadAmbiguousNestedEntitiesDatastoreFile(t *testing.T) {
-	_, err := configs.FileConfigLoader{
+	_, err := config.FileConfigLoader{
 		FilePath: "./testdata/datastore_ambiguous_nested_entities.yml",
 	}.Load()
 	assert.EqualError(t, err, "loaded invalid configuration: Found ambiguous nested entities in datastore \"mysql\" schema \"appstore\": The entity with name \"b\" collides with entity \"a\" inside path \"level1\"!")
 }
 
 func TestLoadApiWithoutDatastores(t *testing.T) {
-	_, err := configs.FileConfigLoader{
+	_, err := config.FileConfigLoader{
 		FilePath: "./testdata/api_no_datastores.yml",
 	}.Load()
 
@@ -141,7 +141,7 @@ func TestLoadApiWithoutDatastores(t *testing.T) {
 }
 
 func TestLoadAmbiguousEntitiesCausedByAPIMapping(t *testing.T) {
-	_, err := configs.FileConfigLoader{
+	_, err := config.FileConfigLoader{
 		FilePath: "./testdata/datastore_ambiguous_combined.yml",
 	}.Load()
 

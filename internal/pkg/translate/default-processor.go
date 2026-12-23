@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"github.com/open-policy-agent/opa/v1/ast"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/data"
+	internalErrors "github.com/unbasical/kelon/internal/pkg/errors"
 	"github.com/unbasical/kelon/internal/pkg/util"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
-	internalErrors "github.com/unbasical/kelon/pkg/errors"
 )
 
 type astProcessor struct {

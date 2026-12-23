@@ -10,20 +10,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/unbasical/kelon/configs"
-	dataInt "github.com/unbasical/kelon/internal/pkg/data"
-	opa2 "github.com/unbasical/kelon/internal/pkg/opa"
-	requestInt "github.com/unbasical/kelon/internal/pkg/request"
-	translateInt "github.com/unbasical/kelon/internal/pkg/translate"
-	watcherInt "github.com/unbasical/kelon/internal/pkg/watcher"
-	"github.com/unbasical/kelon/pkg/api"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/data"
-	"github.com/unbasical/kelon/pkg/opa"
-	"github.com/unbasical/kelon/pkg/request"
-	"github.com/unbasical/kelon/pkg/telemetry"
-	"github.com/unbasical/kelon/pkg/translate"
-	"github.com/unbasical/kelon/pkg/watcher"
+	"github.com/unbasical/kelon/internal/pkg/api"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/data"
+	"github.com/unbasical/kelon/internal/pkg/opa"
+	"github.com/unbasical/kelon/internal/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/telemetry"
+	"github.com/unbasical/kelon/internal/pkg/translate"
+	"github.com/unbasical/kelon/internal/pkg/watcher"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -71,7 +66,7 @@ type PolicyCompilerTestEnvironment struct {
 	evaluatedQueriesPath string
 }
 
-func runPolicyCompilerTest(t *testing.T, name string, config *testConfiguration) {
+func runPolicyCompilerTest(t *testing.T, name string, testConfig *testConfiguration) {
 	// change root path for files
 	_, filename, _, ok := runtime.Caller(0)
 	if !ok {
@@ -85,30 +80,30 @@ func runPolicyCompilerTest(t *testing.T, name string, config *testConfiguration)
 	}
 
 	// init configloader
-	configLoader := configs.FileConfigLoader{
-		FilePath: config.configPath,
+	configLoader := config.FileConfigLoader{
+		FilePath: testConfig.configPath,
 	}
 
 	// init policyCompiler to set up configWatcher
 	testEnvironment := PolicyCompilerTestEnvironment{
 		name:                 name,
 		t:                    t,
-		policyCompiler:       opa2.NewPolicyCompiler(),
-		configWatcher:        watcherInt.NewFileWatcher(configLoader, config.policiesPath),
-		pathPrefix:           config.pathPrefix,
-		policiesPath:         config.policiesPath,
-		callOpsPath:          config.callOpsPath,
-		evaluatedQueriesPath: config.evaluatedQueriesPath,
+		policyCompiler:       opa.NewPolicyCompiler(),
+		configWatcher:        watcher.NewFileWatcher(configLoader, testConfig.policiesPath),
+		pathPrefix:           testConfig.pathPrefix,
+		policiesPath:         testConfig.policiesPath,
+		callOpsPath:          testConfig.callOpsPath,
+		evaluatedQueriesPath: testConfig.evaluatedQueriesPath,
 	}
 
 	testEnvironment.configWatcher.Watch(
-		func(changeType watcher.ChangeType, config *configs.ExternalConfig, err error) {
-			testEnvironment.onConfigLoaded(changeType, config, err)
+		func(changeType watcher.ChangeType, loaded *config.ExternalConfig, err error) {
+			testEnvironment.onConfigLoaded(changeType, loaded, err)
 		})
 
 	// open and parse policyCompiler test requests
 	requests := &DBTranslatorRequests{}
-	inputBytes, err := os.ReadFile(config.requestPath)
+	inputBytes, err := os.ReadFile(testConfig.requestPath)
 	if err != nil {
 		t.Error(err)
 		t.FailNow()
@@ -153,7 +148,7 @@ func runPolicyCompilerTest(t *testing.T, name string, config *testConfiguration)
 	}
 }
 
-func (p *PolicyCompilerTestEnvironment) onConfigLoaded(change watcher.ChangeType, loadedConf *configs.ExternalConfig, err error) {
+func (p *PolicyCompilerTestEnvironment) onConfigLoaded(change watcher.ChangeType, loadedConf *config.ExternalConfig, err error) {
 	if err != nil {
 		p.t.Error(err)
 		p.t.FailNow()
@@ -162,34 +157,34 @@ func (p *PolicyCompilerTestEnvironment) onConfigLoaded(change watcher.ChangeType
 	if change == watcher.ChangeAll {
 		// Configure application
 		var (
-			config = &configs.AppConfig{
+			appConfig = &config.AppConfig{
 				MetricsProvider: telemetry.NewNoopMetricProvider(),
 				TraceProvider:   telemetry.NewNoopTraceProvider(),
 			}
-			parser     = requestInt.NewURLProcessor()
-			mapper     = requestInt.NewPathMapper()
-			translator = translateInt.NewAstTranslator()
+			parser     = request.NewURLProcessor()
+			mapper     = request.NewPathMapper()
+			translator = translate.NewAstTranslator()
 		)
 
 		// Build config
-		config.APIMappings = loadedConf.APIMappings
-		config.Datastores = loadedConf.Datastores
-		config.DatastoreSchemas = loadedConf.DatastoreSchemas
+		appConfig.APIMappings = loadedConf.APIMappings
+		appConfig.Datastores = loadedConf.Datastores
+		appConfig.DatastoreSchemas = loadedConf.DatastoreSchemas
 		serverConf := p.makeServerConfig(parser, mapper, translator, loadedConf)
-		config.CallOperands, err = dataInt.LoadAllCallOperands(config.Datastores, &p.callOpsPath)
+		appConfig.CallOperands, err = data.LoadAllCallOperands(appConfig.Datastores, &p.callOpsPath)
 		if err != nil {
 			p.t.Error(err)
 			p.t.FailNow()
 		}
 
-		if configErr := p.policyCompiler.Configure(config, &serverConf.PolicyCompilerConfig); configErr != nil {
+		if configErr := p.policyCompiler.Configure(appConfig, &serverConf.PolicyCompilerConfig); configErr != nil {
 			p.t.Error(configErr)
 			p.t.FailNow()
 		}
 	}
 }
 
-func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *configs.ExternalConfig) api.ClientProxyConfig { // Build server config
+func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *config.ExternalConfig) api.ClientProxyConfig { // Build server config
 	serverConf := api.ClientProxyConfig{
 		Compiler: &p.policyCompiler,
 		PolicyCompilerConfig: opa.PolicyCompilerConfig{
@@ -210,18 +205,18 @@ func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProc
 	return serverConf
 }
 
-func (p *PolicyCompilerTestEnvironment) mockMakeDatastores(config *configs.ExternalConfig) map[string]*data.Datastore {
+func (p *PolicyCompilerTestEnvironment) mockMakeDatastores(loadedConf *config.ExternalConfig) map[string]*data.Datastore {
 	result := make(map[string]*data.Datastore)
 	// create and insert mocked db executor into all datastores
 	mocked := NewMockedDatastoreExecuter(p.t, p.evaluatedQueriesPath, p.name)
-	for dsName, ds := range config.Datastores {
+	for dsName, ds := range loadedConf.Datastores {
 		if ds.Type == data.TypeMysql || ds.Type == data.TypePostgres {
-			newDs := dataInt.NewDatastore(dataInt.NewSQLDatastoreTranslator(), mocked)
+			newDs := data.NewDatastore(data.NewSQLDatastoreTranslator(), mocked)
 			logging.LogForComponent("factory").Infof("Init Datastore of type [%s] with alias [%s]", ds.Type, dsName)
 			result[dsName] = &newDs
 		}
 		if ds.Type == data.TypeMongo {
-			newDs := dataInt.NewDatastore(dataInt.NewMongoDatastoreTranslator(), mocked)
+			newDs := data.NewDatastore(data.NewMongoDatastoreTranslator(), mocked)
 			logging.LogForComponent("factory").Infof("Init MongoDatastore of type [%s] with alias [%s]", ds.Type, dsName)
 			result[dsName] = &newDs
 			continue

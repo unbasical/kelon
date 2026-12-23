@@ -1,7 +1,7 @@
 package request
 
 import (
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
 )
 
 // PathProcessorConfig contains all configuration needed by a single request.PathProcessor to run.
@@ -35,7 +35,7 @@ type PathProcessor interface {
 
 	// Configure configures the PathProcessor and returns nil or any encountered error during processors configuration.
 	// Please note that Configure has to be called once before the component can be used (Otherwise Process() will return an error)!
-	Configure(appConf *configs.AppConfig, processorConf *PathProcessorConfig) error
+	Configure(appConf *config.AppConfig, processorConf *PathProcessorConfig) error
 
 	// Process processes an incoming path by parsing and afterward mapping it to a Datastore and a Package.
 	//

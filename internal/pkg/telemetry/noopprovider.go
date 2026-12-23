@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/constants"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/stats"
 )

@@ -8,10 +8,10 @@ import (
 	"context"
 
 	"github.com/open-policy-agent/opa/v1/plugins"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/request"
-	"github.com/unbasical/kelon/pkg/translate"
-	"github.com/unbasical/kelon/pkg/watcher"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/translate"
+	"github.com/unbasical/kelon/internal/pkg/watcher"
 )
 
 // PolicyCompilerConfig contains all configuration needed by a single opa.PolicyCompiler to run.
@@ -54,7 +54,7 @@ type PolicyCompiler interface {
 	// Please note that Configure has to be called once before the component can be used (Otherwise Execute will return an error)!
 	//
 	// If any sub-component or the PolicyCompiler itself fails during this process, the encountered error will be returned (otherwise nil).
-	Configure(appConfig *configs.AppConfig, compConfig *PolicyCompilerConfig) error
+	Configure(appConfig *config.AppConfig, compConfig *PolicyCompilerConfig) error
 
 	// GetEngine returns the underlying open policy agent which is running inside the PolicyCompiler.
 	GetEngine() *plugins.Manager

@@ -16,7 +16,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/testcontainers/testcontainers-go/wait"
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
 	"github.com/unbasical/kelon/internal/pkg/core"
 	"go.yaml.in/yaml/v4"
 )
@@ -37,7 +37,7 @@ func Test_e2e_kelon(t *testing.T) {
 
 	const envoyGrpcPort = 9191
 
-	config := testConfiguration{
+	testConfig := testConfiguration{
 		e2eConfig: ContainerConfiguration{
 			composeFiles: []string{
 				"../../docker-compose.yml",
@@ -59,9 +59,9 @@ func Test_e2e_kelon(t *testing.T) {
 		pathPrefix:   "/v1",
 	}
 
-	configureExposablePorts(t, &config)
+	configureExposablePorts(t, &testConfig)
 
-	env := NewTest(ctx, t, "E2E Tests", &config)
+	env := NewTest(ctx, t, "E2E Tests", &testConfig)
 
 	env.startKelon()
 
@@ -83,9 +83,9 @@ type E2ETestEnvironment struct {
 	requests     []Request
 }
 
-func NewTest(ctx context.Context, t *testing.T, name string, config *testConfiguration) *E2ETestEnvironment {
+func NewTest(ctx context.Context, t *testing.T, name string, testConfig *testConfiguration) *E2ETestEnvironment {
 	container := newE2EEnvironment()
-	container.Configure(config.e2eConfig)
+	container.Configure(testConfig.e2eConfig)
 
 	t.Cleanup(func() { container.Stop(ctx) })
 
@@ -106,13 +106,13 @@ func NewTest(ctx context.Context, t *testing.T, name string, config *testConfigu
 		name:         name,
 		t:            t,
 		containerEnv: container,
-		kelonPort:    config.kelonPort,
-		envoyPort:    config.envoyPort,
-		configPath:   modifyDatastoreConfig(ctx, t, container, config.configPath, dsPorts),
-		regoPath:     config.policiesPath,
-		callOpsPath:  config.callOpsPath,
-		pathPrefix:   config.pathPrefix,
-		requests:     parseTestData(t, config.requestPath),
+		kelonPort:    testConfig.kelonPort,
+		envoyPort:    testConfig.envoyPort,
+		configPath:   modifyDatastoreConfig(ctx, t, container, testConfig.configPath, dsPorts),
+		regoPath:     testConfig.policiesPath,
+		callOpsPath:  testConfig.callOpsPath,
+		pathPrefix:   testConfig.pathPrefix,
+		requests:     parseTestData(t, testConfig.requestPath),
 	}
 }
 
@@ -169,7 +169,7 @@ func (env *E2ETestEnvironment) startKelon() {
 		env.stopKelon()
 	})
 
-	config := core.KelonConfiguration{
+	kelonConfig := core.KelonConfiguration{
 		ConfigPath:             &env.configPath,
 		RegoDir:                &env.regoPath,
 		Port:                   &env.kelonPort,
@@ -179,13 +179,13 @@ func (env *E2ETestEnvironment) startKelon() {
 		AstSkipUnknown:         new(false),
 	}
 	if env.envoyPort != 0 {
-		config.EnvoyPort = &env.envoyPort
-		config.EnvoyDryRun = new(false)
-		config.EnvoyReflection = new(true)
+		kelonConfig.EnvoyPort = &env.envoyPort
+		kelonConfig.EnvoyDryRun = new(false)
+		kelonConfig.EnvoyReflection = new(true)
 	}
 
 	kelon := core.Kelon{}
-	kelon.Configure(&config)
+	kelon.Configure(&kelonConfig)
 
 	go func() {
 		kelon.Start()
@@ -254,7 +254,7 @@ func parseTestData(t *testing.T, path string) []Request {
 }
 
 func modifyDatastoreConfig(ctx context.Context, t *testing.T, containerEnv *ContainerEnvironment, path string, ports map[ServiceID]string) string {
-	var data configs.ExternalConfig
+	var data config.ExternalConfig
 	inputBytes, err := os.ReadFile(path)
 	if err != nil {
 		t.Errorf("error reading file %s: %s", path, err.Error())
@@ -313,17 +313,17 @@ func modifyDatastoreConfig(ctx context.Context, t *testing.T, containerEnv *Cont
 	return fPath
 }
 
-func configureExposablePorts(t *testing.T, config *testConfiguration) {
-	var data configs.ExternalConfig
-	inputBytes, err := os.ReadFile(config.configPath)
+func configureExposablePorts(t *testing.T, testConfig *testConfiguration) {
+	var data config.ExternalConfig
+	inputBytes, err := os.ReadFile(testConfig.configPath)
 	if err != nil {
-		t.Errorf("error reading file %s: %s", config.configPath, err.Error())
+		t.Errorf("error reading file %s: %s", testConfig.configPath, err.Error())
 		t.FailNow()
 	}
 
 	err = yaml.Unmarshal(inputBytes, &data)
 	if err != nil {
-		t.Errorf("error parsing file %s: %s", config.configPath, err.Error())
+		t.Errorf("error parsing file %s: %s", testConfig.configPath, err.Error())
 		t.FailNow()
 	}
 
@@ -334,6 +334,6 @@ func configureExposablePorts(t *testing.T, config *testConfiguration) {
 			t.FailNow()
 		}
 
-		config.e2eConfig.exposePorts[id] = []string{ds.Connection["port"]}
+		testConfig.e2eConfig.exposePorts[id] = []string{ds.Connection["port"]}
 	}
 }

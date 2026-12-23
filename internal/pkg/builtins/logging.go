@@ -8,7 +8,7 @@ import (
 	"github.com/open-policy-agent/opa/v1/topdown/builtins"
 	"github.com/open-policy-agent/opa/v1/types"
 	"github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 )
 
 // nolint:gochecknoglobals,gocritic

@@ -4,12 +4,12 @@ import (
 	"context"
 	"os"
 
-	"github.com/unbasical/kelon/configs"
+	"github.com/unbasical/kelon/internal/pkg/config"
 	"github.com/unbasical/kelon/internal/pkg/data"
-	opaInt "github.com/unbasical/kelon/internal/pkg/opa"
-	requestInt "github.com/unbasical/kelon/internal/pkg/request"
-	translateInt "github.com/unbasical/kelon/internal/pkg/translate"
-	"github.com/unbasical/kelon/pkg/telemetry"
+	"github.com/unbasical/kelon/internal/pkg/opa"
+	"github.com/unbasical/kelon/internal/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/telemetry"
+	"github.com/unbasical/kelon/internal/pkg/translate"
 )
 
 func (k *Kelon) StartValidate() {
@@ -17,9 +17,9 @@ func (k *Kelon) StartValidate() {
 		k.logger.Fatalf("Kelon was not configured! Please call Configure()!")
 	}
 
-	k.makeConfigWatcher(configs.FileConfigLoader{}, k.config.ConfigWatcherPath)
+	k.makeConfigWatcher(config.FileConfigLoader{}, k.config.ConfigWatcherPath)
 
-	confLoader := configs.FileConfigLoader{FilePath: *k.config.ConfigPath}
+	confLoader := config.FileConfigLoader{FilePath: *k.config.ConfigPath}
 	loadedConf, err := confLoader.Load()
 	if err != nil {
 		k.logger.Fatalln("Unable to parse configuration: ", err.Error())
@@ -42,11 +42,11 @@ func (k *Kelon) StartValidate() {
 	ctx := context.Background()
 	// Configure application
 	var (
-		config     = new(configs.AppConfig)
-		compiler   = opaInt.NewPolicyCompiler()
-		parser     = requestInt.NewURLProcessor()
-		mapper     = requestInt.NewPathMapper()
-		translator = translateInt.NewAstTranslator()
+		config     = new(config.AppConfig)
+		compiler   = opa.NewPolicyCompiler()
+		parser     = request.NewURLProcessor()
+		mapper     = request.NewPathMapper()
+		translator = translate.NewAstTranslator()
 	)
 
 	// Build config

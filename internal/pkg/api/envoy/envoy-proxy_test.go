@@ -8,11 +8,11 @@ import (
 	"github.com/open-policy-agent/opa/v1/plugins"
 	"github.com/open-policy-agent/opa/v1/util"
 	"github.com/pkg/errors"
-	"github.com/unbasical/kelon/configs"
-	"github.com/unbasical/kelon/pkg/api"
-	"github.com/unbasical/kelon/pkg/constants/logging"
-	"github.com/unbasical/kelon/pkg/opa"
-	"github.com/unbasical/kelon/pkg/telemetry"
+	"github.com/unbasical/kelon/internal/pkg/api"
+	"github.com/unbasical/kelon/internal/pkg/config"
+	"github.com/unbasical/kelon/internal/pkg/constants/logging"
+	"github.com/unbasical/kelon/internal/pkg/opa"
+	"github.com/unbasical/kelon/internal/pkg/telemetry"
 	"google.golang.org/genproto/googleapis/rpc/code"
 )
 
@@ -58,7 +58,7 @@ func (c mockCompiler) GetEngine() *plugins.Manager {
 	panic("implement me")
 }
 
-func (c mockCompiler) Configure(_ *configs.AppConfig, _ *opa.PolicyCompilerConfig) error {
+func (c mockCompiler) Configure(_ *config.AppConfig, _ *opa.PolicyCompilerConfig) error {
 	if c.failOnConfigure {
 		return errors.Errorf("Mock config failure ")
 	}
@@ -106,7 +106,7 @@ func TestCheckAllow(t *testing.T) {
 		decision:        true,
 	}
 
-	_ = proxy.Configure(context.Background(), &configs.AppConfig{MetricsProvider: telemetry.NewNoopMetricProvider()}, &api.ClientProxyConfig{Compiler: &compiler})
+	_ = proxy.Configure(context.Background(), &config.AppConfig{MetricsProvider: telemetry.NewNoopMetricProvider()}, &api.ClientProxyConfig{Compiler: &compiler})
 	server, _ := proxy.(*envoyProxy)
 
 	ctx := context.Background()
