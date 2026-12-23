@@ -11,7 +11,6 @@ func RegisterLoggingFunctions() {
 	rego.RegisterBuiltinDyn(logDebug, makeBuiltinLogFuncForLevel(log.DebugLevel))
 	rego.RegisterBuiltinDyn(logWarn, makeBuiltinLogFuncForLevel(log.WarnLevel))
 	rego.RegisterBuiltinDyn(logError, makeBuiltinLogFuncForLevel(log.ErrorLevel))
-	rego.RegisterBuiltinDyn(logFatal, makeBuiltinLogFuncForLevel(log.FatalLevel))
 }
 
 // RegisterDatastoreFunction registers datastore specific functions as builtins.
