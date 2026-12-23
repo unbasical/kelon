@@ -11,7 +11,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/gorilla/mux"
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/bundle"
 	"github.com/open-policy-agent/opa/v1/plugins"
@@ -247,8 +246,7 @@ func (proxy *restProxy) handleV1PolicyGet(w http.ResponseWriter, r *http.Request
 	engine := (*proxy.config.Compiler).GetEngine()
 
 	// Parse Path
-	vars := mux.Vars(r)
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(vars[constants.URLParamID], "/"))
+	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -333,8 +331,7 @@ func (proxy *restProxy) handleV1PolicyPut(w http.ResponseWriter, r *http.Request
 	}
 
 	// Parse Path
-	vars := mux.Vars(r)
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(vars[constants.URLParamID], "/"))
+	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -403,8 +400,7 @@ func (proxy *restProxy) handleV1PolicyDelete(w http.ResponseWriter, r *http.Requ
 	engine := (*proxy.config.Compiler).GetEngine()
 
 	// Parse Path
-	vars := mux.Vars(r)
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(vars[constants.URLParamID], "/"))
+	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
