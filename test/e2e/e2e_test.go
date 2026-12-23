@@ -22,14 +22,15 @@ import (
 )
 
 type testConfiguration struct {
-	e2eConfig    ContainerConfiguration
-	kelonPort    uint32
-	envoyPort    uint32
-	configPath   string
-	policiesPath string
-	callOpsPath  string
-	requestPath  string
-	pathPrefix   string
+	e2eConfig       ContainerConfiguration
+	ingressHTTPPort uint16
+	envoyPort       uint16
+	managementPort  uint16
+	configPath      string
+	policiesPath    string
+	callOpsPath     string
+	requestPath     string
+	pathPrefix      string
 }
 
 func Test_e2e_kelon(t *testing.T) {
@@ -50,13 +51,14 @@ func Test_e2e_kelon(t *testing.T) {
 				ServiceEnvoy: wait.ForListeningPort("8080/tcp"),
 			},
 		},
-		kelonPort:    8181,
-		envoyPort:    envoyGrpcPort,
-		configPath:   "../../examples/docker-compose/config/kelon.yml",
-		policiesPath: "../../examples/docker-compose/policies/",
-		callOpsPath:  "../../examples/docker-compose/call-operands",
-		requestPath:  "./test_config/requests.yml",
-		pathPrefix:   "/v1",
+		ingressHTTPPort: 8181,
+		envoyPort:       envoyGrpcPort,
+		managementPort:  8182,
+		configPath:      "../../examples/docker-compose/config/kelon.yml",
+		policiesPath:    "../../examples/docker-compose/policies/",
+		callOpsPath:     "../../examples/docker-compose/call-operands",
+		requestPath:     "./test_config/requests.yml",
+		pathPrefix:      "/v1",
 	}
 
 	configureExposablePorts(t, &testConfig)
@@ -71,16 +73,17 @@ func Test_e2e_kelon(t *testing.T) {
 }
 
 type E2ETestEnvironment struct {
-	name         string
-	t            *testing.T
-	containerEnv *ContainerEnvironment
-	kelonPort    uint32
-	envoyPort    uint32
-	configPath   string
-	regoPath     string
-	callOpsPath  string
-	pathPrefix   string
-	requests     []Request
+	name            string
+	t               *testing.T
+	containerEnv    *ContainerEnvironment
+	ingressHTTPPort uint16
+	envoyPort       uint16
+	managementPort  uint16
+	configPath      string
+	regoPath        string
+	callOpsPath     string
+	pathPrefix      string
+	requests        []Request
 }
 
 func NewTest(ctx context.Context, t *testing.T, name string, testConfig *testConfiguration) *E2ETestEnvironment {
@@ -103,16 +106,17 @@ func NewTest(ctx context.Context, t *testing.T, name string, testConfig *testCon
 	}
 
 	return &E2ETestEnvironment{
-		name:         name,
-		t:            t,
-		containerEnv: container,
-		kelonPort:    testConfig.kelonPort,
-		envoyPort:    testConfig.envoyPort,
-		configPath:   modifyDatastoreConfig(ctx, t, container, testConfig.configPath, dsPorts),
-		regoPath:     testConfig.policiesPath,
-		callOpsPath:  testConfig.callOpsPath,
-		pathPrefix:   testConfig.pathPrefix,
-		requests:     parseTestData(t, testConfig.requestPath),
+		name:            name,
+		t:               t,
+		containerEnv:    container,
+		ingressHTTPPort: testConfig.ingressHTTPPort,
+		envoyPort:       testConfig.envoyPort,
+		managementPort:  testConfig.managementPort,
+		configPath:      modifyDatastoreConfig(ctx, t, container, testConfig.configPath, dsPorts),
+		regoPath:        testConfig.policiesPath,
+		callOpsPath:     testConfig.callOpsPath,
+		pathPrefix:      testConfig.pathPrefix,
+		requests:        parseTestData(t, testConfig.requestPath),
 	}
 }
 
@@ -120,7 +124,7 @@ func (env *E2ETestEnvironment) runTests(ctx context.Context) {
 	for _, request := range env.requests {
 		env.t.Run(request.Name, func(t *testing.T) {
 			host := "localhost"
-			port := strconv.Itoa(int(env.kelonPort))
+			port := strconv.Itoa(int(env.ingressHTTPPort))
 			if request.Service != "" {
 				var err error
 				host, err = env.containerEnv.Host(ctx, request.Service)
@@ -172,16 +176,17 @@ func (env *E2ETestEnvironment) startKelon() {
 	kelonConfig := core.KelonConfiguration{
 		ConfigPath:             &env.configPath,
 		RegoDir:                &env.regoPath,
-		Port:                   &env.kelonPort,
 		OperandDir:             &env.callOpsPath,
 		PathPrefix:             &env.pathPrefix,
 		AccessDecisionLogLevel: new("ALL"),
 		AstSkipUnknown:         new(false),
-	}
-	if env.envoyPort != 0 {
-		kelonConfig.EnvoyPort = &env.envoyPort
-		kelonConfig.EnvoyDryRun = new(false)
-		kelonConfig.EnvoyReflection = new(true)
+		ManagementPort:         new(env.managementPort),
+		IngressHTTPEnabled:     new(true),
+		IngressHTTPPort:        new(env.ingressHTTPPort),
+		IngressEnvoyEnabled:    new(true),
+		IngressEnvoyPort:       new(env.envoyPort),
+		IngressEnvoyDryRun:     new(false),
+		IngressEnvoyReflection: new(true),
 	}
 
 	kelon := core.Kelon{}
@@ -192,11 +197,12 @@ func (env *E2ETestEnvironment) startKelon() {
 	}()
 }
 
+// waitForKelon waits for the management server to be healthy and the Envoy ingress to be reachable
 func (env *E2ETestEnvironment) waitForKelon() {
 	deadline := time.Now().Add(60 * time.Second)
 	healthy := false
 	for !healthy && time.Now().Before(deadline) {
-		resp, httpErr := http.Get(fmt.Sprintf("http://localhost:%d/health", env.kelonPort))
+		resp, httpErr := http.Get(fmt.Sprintf("http://localhost:%d/health", env.managementPort))
 		if httpErr == nil {
 			if resp.StatusCode == http.StatusOK {
 				healthy = true
@@ -208,20 +214,18 @@ func (env *E2ETestEnvironment) waitForKelon() {
 		}
 	}
 	if !healthy {
-		env.t.Fatalf("kelon did not become healthy on port %d", env.kelonPort)
+		env.t.Fatalf("kelon did not become healthy on port %d", env.managementPort)
 	}
 
-	if env.envoyPort != 0 {
-		for time.Now().Before(deadline) {
-			conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("localhost:%d", env.envoyPort), time.Second)
-			if dialErr == nil {
-				_ = conn.Close()
-				return
-			}
-			time.Sleep(100 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("localhost:%d", env.envoyPort), time.Second)
+		if dialErr == nil {
+			_ = conn.Close()
+			return
 		}
-		env.t.Fatalf("kelon envoy gRPC server did not become reachable on port %d", env.envoyPort)
+		time.Sleep(100 * time.Millisecond)
 	}
+	env.t.Fatalf("kelon envoy gRPC server did not become reachable on port %d", env.envoyPort)
 }
 
 func (env *E2ETestEnvironment) stopKelon() {

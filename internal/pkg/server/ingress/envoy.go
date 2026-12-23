@@ -1,4 +1,4 @@
-package envoy
+package ingress
 
 import (
 	"context"
@@ -10,50 +10,44 @@ import (
 	extauthz "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/internal/pkg/api"
 	"github.com/unbasical/kelon/internal/pkg/config"
 	"github.com/unbasical/kelon/internal/pkg/constants"
 	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"github.com/unbasical/kelon/internal/pkg/opa"
+	"github.com/unbasical/kelon/internal/pkg/server"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
 
-// Config represents the plugin configuration.
-type Config struct {
-	Port                   uint32 `json:"port"`
+// EnvoyConfig represents the configuration of the Envoy ingress.
+type EnvoyConfig struct {
+	// Addr the gRPC server listens on ([host]:port)
+	Addr                   string `json:"addr"`
 	DryRun                 bool   `json:"dry-run"`
 	EnableReflection       bool   `json:"enable-reflection"`
 	AccessDecisionLogLevel string
 }
 
 type envoyExtAuthzGrpcServer struct {
-	cfg                 Config
+	cfg                 EnvoyConfig
 	appConf             *config.AppConfig
 	server              *grpc.Server
 	compiler            *opa.PolicyCompiler
 	preparedQueryDoOnce *sync.Once
 }
 
-type envoyProxy struct {
+type envoyIngress struct {
 	configured bool
 	appConf    *config.AppConfig
-	config     *api.ClientProxyConfig
+	config     *server.Config
 	envoy      *envoyExtAuthzGrpcServer
 }
 
-// NewEnvoyProxy instantiates an api.ClientProxy implementation which provides OPA's Data-REST-API.
-func NewEnvoyProxy(config Config) api.ClientProxy {
-	if config.Port == 0 {
-		logging.LogForComponent("Config").Warnln("EnvoyProxy was initialized with default properties! You may have missed some arguments when creating it!")
-		config.Port = 9191
-		config.DryRun = false
-		config.EnableReflection = true
-	}
-
-	return &envoyProxy{
+// NewEnvoyIngress instantiates a server.Server, which provides Envoy's ext_authz gRPC API to decide on requests.
+func NewEnvoyIngress(config EnvoyConfig) server.Server {
+	return &envoyIngress{
 		configured: false,
 		appConf:    nil,
 		config:     nil,
@@ -67,16 +61,16 @@ func NewEnvoyProxy(config Config) api.ClientProxy {
 	}
 }
 
-// Configure - see api.ClientProxy
-func (proxy *envoyProxy) Configure(_ context.Context, appConf *config.AppConfig, serverConf *api.ClientProxyConfig) error {
+// Configure - see server.Server
+func (i *envoyIngress) Configure(_ context.Context, appConf *config.AppConfig, serverConf *server.Config) error {
 	// Exit if already configured
-	if proxy.configured {
+	if i.configured {
 		return nil
 	}
 
 	// Configure subcomponents
 	if serverConf.Compiler == nil {
-		return errors.Errorf("EnvoyProxy: Compiler not configured! ")
+		return errors.Errorf("EnvoyIngress: Compiler not configured! ")
 	}
 	compiler := *serverConf.Compiler
 	if err := compiler.Configure(appConf, &serverConf.PolicyCompilerConfig); err != nil {
@@ -84,53 +78,57 @@ func (proxy *envoyProxy) Configure(_ context.Context, appConf *config.AppConfig,
 	}
 
 	// Assign variables
-	proxy.envoy.compiler = &compiler
-	proxy.appConf = appConf
-	proxy.config = serverConf
-	proxy.configured = true
-	proxy.envoy.appConf = appConf
-	logging.LogForComponent("envoyProxy").Infoln("Configured")
+	i.envoy.compiler = &compiler
+	i.appConf = appConf
+	i.config = serverConf
+	i.configured = true
+	i.envoy.appConf = appConf
+	logging.LogForComponent("envoyIngress").Infoln("Configured")
 	return nil
 }
 
-// Start - see api.ClientProxy
-func (proxy *envoyProxy) Start() error {
-	if !proxy.configured {
-		return errors.Errorf("EnvoyProxy was not configured! Please call Configure(). ")
+// Start - see server.Server
+func (i *envoyIngress) Start() error {
+	if !i.configured {
+		return errors.Errorf("EnvoyIngress was not configured! Please call Configure(). ")
 	}
 
 	// Init grpc server
-	options := proxy.makeServerInterceptor()
-	proxy.envoy.server = grpc.NewServer(options...)
+	options := i.makeServerInterceptor()
+	i.envoy.server = grpc.NewServer(options...)
 	// Register Authorization Server
-	extauthz.RegisterAuthorizationServer(proxy.envoy.server, proxy.envoy)
+	extauthz.RegisterAuthorizationServer(i.envoy.server, i.envoy)
 
 	// Register reflection service on gRPC server
-	if proxy.envoy.cfg.EnableReflection {
-		reflection.Register(proxy.envoy.server)
+	if i.envoy.cfg.EnableReflection {
+		reflection.Register(i.envoy.server)
 	}
 
-	logging.LogForComponent("envoyProxy").Infof("Starting envoy grpc-server at: http://0.0.0.0:%d", proxy.envoy.cfg.Port)
-	return proxy.envoy.Start(context.Background())
+	logging.LogForComponent("envoyIngress").Infof("Starting envoy grpc-server at: %s", i.envoy.cfg.Addr)
+	return i.envoy.Start(context.Background())
 }
 
-// Stop - see api.ClientProxy
-func (proxy *envoyProxy) Stop(deadline time.Duration) error {
-	if proxy.envoy.server == nil {
-		return errors.Errorf("EnvoyProxy has not bin started yet")
+// Stop - see server.Server
+func (i *envoyIngress) Stop(deadline time.Duration) error {
+	if i.envoy.server == nil {
+		return errors.Errorf("EnvoyIngress has not bin started yet")
 	}
 
-	logging.LogForComponent("envoyProxy").Infof("Stopping envoy grpc-server at: http://0.0.0.0:%d", proxy.envoy.cfg.Port)
+	logging.LogForComponent("envoyIngress").Infof("Stopping envoy grpc-server at: %s", i.envoy.cfg.Addr)
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 
-	proxy.envoy.Stop(ctx)
+	i.envoy.Stop(ctx)
 	return nil
 }
 
-// Start the underlying grpc-server
+// Start the underlying grpc-server. Returns an error if it is unable to listen, i.e. because the address is in use.
 func (p *envoyExtAuthzGrpcServer) Start(_ context.Context) error {
-	go p.listen()
+	l, err := net.Listen("tcp", p.cfg.Addr)
+	if err != nil {
+		return errors.Wrapf(err, "EnvoyIngress: Unable to listen on %s", p.cfg.Addr)
+	}
+	go p.serve(l)
 	return nil
 }
 
@@ -143,20 +141,15 @@ func (p *envoyExtAuthzGrpcServer) Stop(_ context.Context) {
 func (p *envoyExtAuthzGrpcServer) Reconfigure(_ context.Context, _ any) {
 }
 
-func (p *envoyExtAuthzGrpcServer) listen() {
-	// The listener is closed automatically by Serve when it returns.
-	l, err := net.Listen("tcp", fmt.Sprintf(":%d", p.cfg.Port))
-	if err != nil {
-		logging.LogForComponent("envoyExtAuthzGrpcServer").WithError(err).Fatal("Unable to create listener.")
-	}
-
+func (p *envoyExtAuthzGrpcServer) serve(l net.Listener) {
 	log.WithFields(log.Fields{
-		"port":                 p.cfg.Port,
+		"address":              l.Addr().String(),
 		"dry-run":              p.cfg.DryRun,
 		"enable-reflection":    p.cfg.EnableReflection,
 		logging.LabelComponent: "envoyExtAuthzGrpcServer",
 	}).Info("Starting gRPC server.")
 
+	// The listener is closed automatically by Serve when it returns.
 	if err := p.server.Serve(l); err != nil {
 		logging.LogForComponent("envoyExtAuthzGrpcServer").WithError(err).Fatal("Listener failed.")
 	}
@@ -190,8 +183,8 @@ func (p *envoyExtAuthzGrpcServer) Check(ctx context.Context, req *extauthz.Check
 
 	decision, err := (*p.compiler).Execute(ctx, map[string]any{constants.Input: inputBody})
 	if err != nil {
-		proxyErr := errors.Wrap(err, "EnvoyProxy: Error during request compilation")
-		return nil, proxyErr
+		ingressErr := errors.Wrap(err, "EnvoyIngress: Error during request compilation")
+		return nil, ingressErr
 	}
 
 	resp := &extauthz.CheckResponse{}
@@ -242,15 +235,15 @@ func (p *envoyExtAuthzGrpcServer) Check(ctx context.Context, req *extauthz.Check
 	return resp, nil
 }
 
-func (proxy *envoyProxy) makeServerInterceptor() []grpc.ServerOption {
+func (i *envoyIngress) makeServerInterceptor() []grpc.ServerOption {
 	var options []grpc.ServerOption
 
-	if proxy.appConf.MetricsProvider != nil {
-		options = append(options, grpc.StatsHandler(proxy.appConf.MetricsProvider.GetGrpcInstrumentationHandler()))
+	if i.appConf.MetricsProvider != nil {
+		options = append(options, grpc.StatsHandler(i.appConf.MetricsProvider.GetGrpcInstrumentationHandler()))
 	}
 
-	if proxy.appConf.TraceProvider != nil {
-		options = append(options, grpc.StatsHandler(proxy.appConf.TraceProvider.GetGrpcInstrumentationHandler()))
+	if i.appConf.TraceProvider != nil {
+		options = append(options, grpc.StatsHandler(i.appConf.TraceProvider.GetGrpcInstrumentationHandler()))
 	}
 
 	return options

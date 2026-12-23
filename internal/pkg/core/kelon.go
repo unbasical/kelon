@@ -11,14 +11,15 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
-	"github.com/unbasical/kelon/internal/pkg/api"
-	"github.com/unbasical/kelon/internal/pkg/api/envoy"
 	"github.com/unbasical/kelon/internal/pkg/builtins"
 	"github.com/unbasical/kelon/internal/pkg/config"
 	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"github.com/unbasical/kelon/internal/pkg/data"
 	"github.com/unbasical/kelon/internal/pkg/opa"
 	"github.com/unbasical/kelon/internal/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/server"
+	"github.com/unbasical/kelon/internal/pkg/server/ingress"
+	"github.com/unbasical/kelon/internal/pkg/server/management"
 	"github.com/unbasical/kelon/internal/pkg/telemetry"
 	"github.com/unbasical/kelon/internal/pkg/translate"
 	"github.com/unbasical/kelon/internal/pkg/watcher"
@@ -33,16 +34,25 @@ type KelonConfiguration struct {
 
 	// Additional config
 	PathPrefix     *string
-	Port           *uint32
 	AstSkipUnknown *bool
 
 	// Logging
 	AccessDecisionLogLevel *string
 
-	// Configs for envoy external auth
-	EnvoyPort       *uint32
-	EnvoyDryRun     *bool
-	EnvoyReflection *bool
+	// Configs for the servers. An empty host listens on all interfaces.
+	// The management server serves health, metrics and OPA's Policy-API
+	ManagementHost *string
+	ManagementPort *uint16
+	// IngressHTTPEnabled enables the HTTP ingress, which serves OPA's Data-API to decide on requests
+	IngressHTTPEnabled *bool
+	IngressHTTPHost    *string
+	IngressHTTPPort    *uint16
+	// IngressEnvoyEnabled enables the Envoy ingress, which serves Envoy's ext_authz gRPC API to decide on requests
+	IngressEnvoyEnabled    *bool
+	IngressEnvoyHost       *string
+	IngressEnvoyPort       *uint16
+	IngressEnvoyDryRun     *bool
+	IngressEnvoyReflection *bool
 
 	// Configs for telemetry
 	MetricProvider           *string
@@ -60,15 +70,16 @@ type KelonConfiguration struct {
 }
 
 type Kelon struct {
-	configured      bool
-	logger          *log.Entry
-	config          *KelonConfiguration
-	dsLoggingWriter io.Writer
-	proxy           api.ClientProxy
-	envoyProxy      api.ClientProxy
-	configWatcher   watcher.ConfigWatcher
-	metricsProvider telemetry.MetricsProvider
-	traceProvider   telemetry.TraceProvider
+	configured       bool
+	logger           *log.Entry
+	config           *KelonConfiguration
+	dsLoggingWriter  io.Writer
+	managementServer server.Server
+	httpIngress      server.Server
+	envoyIngress     server.Server
+	configWatcher    watcher.ConfigWatcher
+	metricsProvider  telemetry.MetricsProvider
+	traceProvider    telemetry.TraceProvider
 }
 
 func (k *Kelon) Configure(config *KelonConfiguration) {
@@ -89,6 +100,9 @@ func (k *Kelon) Configure(config *KelonConfiguration) {
 func (k *Kelon) Start() {
 	if !k.configured {
 		k.logger.Fatalf("Kelon was not configured! Please call Configure()!")
+	}
+	if err := validateServers(k.config); err != nil {
+		k.logger.Fatalf("Invalid server configuration: %s", err)
 	}
 
 	// Init config loader
@@ -135,12 +149,20 @@ func (k *Kelon) onConfigLoaded(change watcher.ChangeType, loadedConf *config.Ext
 		// load call operands for the datastore translator
 		k.loadCallOperands(config)
 
-		// Start rest proxy
-		k.startNewRestProxy(ctx, config, &serverConf)
+		// Start the management server before the ingresses
+		k.managementServer = k.startServer(ctx, management.NewServer(*k.config.PathPrefix, joinHostPort(k.config.ManagementHost, k.config.ManagementPort)), config, &serverConf)
 
-		// Start envoyProxy proxy in addition to rest proxy as soon as a port was specified!
-		if k.config.EnvoyPort != nil && *k.config.EnvoyPort != 0 {
-			k.startNewEnvoyProxy(ctx, config, &serverConf)
+		if *k.config.IngressHTTPEnabled {
+			k.httpIngress = k.startServer(ctx, ingress.NewHTTPIngress(*k.config.PathPrefix, joinHostPort(k.config.IngressHTTPHost, k.config.IngressHTTPPort)), config, &serverConf)
+		}
+
+		if *k.config.IngressEnvoyEnabled {
+			k.envoyIngress = k.startServer(ctx, ingress.NewEnvoyIngress(ingress.EnvoyConfig{
+				Addr:                   joinHostPort(k.config.IngressEnvoyHost, k.config.IngressEnvoyPort),
+				DryRun:                 *k.config.IngressEnvoyDryRun,
+				EnableReflection:       *k.config.IngressEnvoyReflection,
+				AccessDecisionLogLevel: *k.config.AccessDecisionLogLevel,
+			}), config, &serverConf)
 		}
 	}
 }
@@ -197,42 +219,20 @@ func (k *Kelon) loadCallOperands(appConfig *config.AppConfig) {
 	appConfig.CallOperands = ops
 }
 
-func (k *Kelon) startNewRestProxy(ctx context.Context, appConfig *config.AppConfig, serverConf *api.ClientProxyConfig) {
-	// Create Rest proxy and start
-	k.proxy = api.NewRestProxy(*k.config.PathPrefix, *k.config.Port)
-	if err := k.proxy.Configure(ctx, appConfig, serverConf); err != nil {
+// startServer configures and starts srv
+func (k *Kelon) startServer(ctx context.Context, srv server.Server, appConfig *config.AppConfig, serverConf *server.Config) server.Server {
+	if err := srv.Configure(ctx, appConfig, serverConf); err != nil {
 		k.logger.Fatalln(err.Error())
 	}
-	// Start proxy
-	if err := k.proxy.Start(); err != nil {
+	if err := srv.Start(); err != nil {
 		k.logger.Fatalln(err.Error())
 	}
+	return srv
 }
 
-func (k *Kelon) startNewEnvoyProxy(ctx context.Context, appConfig *config.AppConfig, serverConf *api.ClientProxyConfig) {
-	if *k.config.EnvoyPort == *k.config.Port {
-		k.logger.Panic("Cannot start envoyProxy proxy and rest proxy on same port!")
-	}
-
-	// Create Rest proxy and start
-	k.envoyProxy = envoy.NewEnvoyProxy(envoy.Config{
-		Port:                   *k.config.EnvoyPort,
-		DryRun:                 *k.config.EnvoyDryRun,
-		EnableReflection:       *k.config.EnvoyReflection,
-		AccessDecisionLogLevel: *k.config.AccessDecisionLogLevel,
-	})
-	if err := k.envoyProxy.Configure(ctx, appConfig, serverConf); err != nil {
-		k.logger.Fatalln(err.Error())
-	}
-	// Start proxy
-	if err := k.envoyProxy.Start(); err != nil {
-		k.logger.Fatalln(err.Error())
-	}
-}
-
-func (k *Kelon) makeServerConfig(compiler opa.PolicyCompiler, parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *config.ExternalConfig) api.ClientProxyConfig {
+func (k *Kelon) makeServerConfig(compiler opa.PolicyCompiler, parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *config.ExternalConfig) server.Config {
 	// Build server config
-	serverConf := api.ClientProxyConfig{
+	serverConf := server.Config{
 		Compiler: &compiler,
 		PolicyCompilerConfig: opa.PolicyCompilerConfig{
 			Prefix:        k.config.PathPrefix,
@@ -280,20 +280,15 @@ func (k *Kelon) stopOnSIGTERM() {
 	// This is done blocking to ensure all traces are sent!
 	k.traceProvider.Shutdown(context.Background())
 
-	// Stop envoyProxy proxy if started
-	if k.envoyProxy != nil {
-		if err := k.envoyProxy.Stop(time.Second * 10); err != nil {
-			k.logger.Warnln(err.Error())
+	// Stop the ingresses before the management server
+	for _, srv := range []server.Server{k.envoyIngress, k.httpIngress, k.managementServer} {
+		if srv == nil {
+			continue
 		}
-	}
-
-	// Stop rest proxy if started
-	if k.proxy != nil {
-		if err := k.proxy.Stop(time.Second * 10); err != nil {
+		if err := srv.Stop(time.Second * 10); err != nil {
 			k.logger.Warnln(err.Error())
 		}
 	}
 	// Give components enough time for graceful shutdown
-	// This terminates earlier, because rest-proxy prints FATAL if http-server is closed
 	time.Sleep(5 * time.Second)
 }

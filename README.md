@@ -43,6 +43,20 @@ $ docker-compose up -d
 
 After everything is up and running, you can use this [Postman-Collection](./examples/kelon_example_E2E.postman_collection.json) to verify that kelon is working correctly.
 
+## Servers
+
+Kelon serves the endpoints which decide on requests separately from the endpoints which manage it.
+Each server listens on a host and a port. An empty host, the default, listens on all interfaces.
+
+| Server            | Endpoints                                                                                                                | Enabled by                                   | Host / port flags (env), default port                                                         |
+|-------------------|--------------------------------------------------------------------------------------------------------------------------|----------------------------------------------|-----------------------------------------------------------------------------------------------|
+| HTTP ingress      | OPA's Data-API: `GET`/`POST <path-prefix>/data`                                                                          | `--ingress-http-enabled` (default `true`)    | `--ingress-http-host` / `--ingress-http-port` (`INGRESS_HTTP_HOST` / `INGRESS_HTTP_PORT`), `8181`   |
+| Envoy ingress     | Envoy's [ext_authz](https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/auth/v3/external_auth.proto) gRPC API     | `--ingress-envoy-enabled` (default `false`)  | `--ingress-envoy-host` / `--ingress-envoy-port` (`INGRESS_ENVOY_HOST` / `INGRESS_ENVOY_PORT`), `9191` |
+| Management server | `/health`, `/metrics`, OPA's Policy-API `<path-prefix>/policies` and `PUT`/`PATCH`/`DELETE <path-prefix>/data/<path>`    | always                                       | `--management-host` / `--management-port` (`MANAGEMENT_HOST` / `MANAGEMENT_PORT`), `8182`           |
+
+At least one ingress must be enabled, i.e. `--no-ingress-http-enabled --ingress-envoy-enabled` (or `INGRESS_HTTP_ENABLED=false INGRESS_ENVOY_ENABLED=true`) runs kelon with the Envoy ingress only.
+Run `kelon --help` for all flags.
+
 
 # Want to know more about Kelon?
 

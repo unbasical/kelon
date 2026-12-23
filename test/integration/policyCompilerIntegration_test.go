@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/unbasical/kelon/internal/pkg/api"
 	"github.com/unbasical/kelon/internal/pkg/config"
 	"github.com/unbasical/kelon/internal/pkg/constants/logging"
 	"github.com/unbasical/kelon/internal/pkg/data"
 	"github.com/unbasical/kelon/internal/pkg/opa"
 	"github.com/unbasical/kelon/internal/pkg/request"
+	"github.com/unbasical/kelon/internal/pkg/server"
 	"github.com/unbasical/kelon/internal/pkg/telemetry"
 	"github.com/unbasical/kelon/internal/pkg/translate"
 	"github.com/unbasical/kelon/internal/pkg/watcher"
@@ -184,8 +184,8 @@ func (p *PolicyCompilerTestEnvironment) onConfigLoaded(change watcher.ChangeType
 	}
 }
 
-func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *config.ExternalConfig) api.ClientProxyConfig { // Build server config
-	serverConf := api.ClientProxyConfig{
+func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProcessor, mapper request.PathMapper, translator translate.AstTranslator, loadedConf *config.ExternalConfig) server.Config { // Build server config
+	serverConf := server.Config{
 		Compiler: &p.policyCompiler,
 		PolicyCompilerConfig: opa.PolicyCompilerConfig{
 			Prefix:        new(p.pathPrefix),

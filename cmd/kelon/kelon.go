@@ -27,8 +27,7 @@ var (
 	operandDir        = app.Flag("call-operand-dir", "Dir containing .yaml files which contain the call operand configuration for the datastores").Short('c').Envar("CALL_OPERANDS_DIR").ExistingDir()
 
 	// Additional config
-	pathPrefix     = app.Flag("path-prefix", "Prefix which is used to proxy OPA's Data-API.").Default("/v1").Envar("PATH_PREFIX").String()
-	port           = app.Flag("port", "Port on which the proxy endpoint is served.").Short('p').Default("8181").Envar("PORT").Uint32()
+	pathPrefix     = app.Flag("path-prefix", "Prefix of OPA's Data- and Policy-API on the auth and management servers.").Default("/v1").Envar("PATH_PREFIX").String()
 	astSkipUnknown = app.Flag("ast-skip-unknown", "Skip unknown parts in the AST and only log as warning.").Default("false").Envar("AST_SKIP_UNKNOWN").Bool()
 
 	// Logging
@@ -36,10 +35,17 @@ var (
 	logFormat              = app.Flag("log-format", "Log-Format for Kelon. Must be one of [TEXT, JSON]").Default("TEXT").Envar("LOG_FORMAT").Enum("TEXT", "JSON")
 	accessDecisionLogLevel = app.Flag("access-decision-log-level", "Access decision Log-Level for Kelon. Must be one of [ALL, ALLOW, DENY, NONE]").Default("ALL").Envar("ACCESS_DECISION_LOG_LEVEL").Enum("ALL", "ALLOW", "DENY", "NONE", "all", "allow", "deny", "none")
 
-	// Configs for envoy external auth
-	envoyPort       = app.Flag("envoy-port", "Also start Envoy GRPC-Proxy on specified port so integrate kelon with Istio.").Envar("ENVOY_PORT").Uint32()
-	envoyDryRun     = app.Flag("envoy-dry-run", "Enable/Disable the dry run feature of the envoy-proxy.").Default("false").Envar("ENVOY_DRY_RUN").Bool()
-	envoyReflection = app.Flag("envoy-reflection", "Enable/Disable the reflection feature of the envoy-proxy.").Default("true").Envar("ENVOY_REFLECTION").Bool()
+	// Configs for the servers. An empty host listens on all interfaces.
+	managementHost         = app.Flag("management-host", "Host the management server, which serves /health, /metrics and OPA's Policy-API, listens on. Empty for all interfaces.").Envar("MANAGEMENT_HOST").String()
+	managementPort         = app.Flag("management-port", "Port of the management server.").Default("8182").Envar("MANAGEMENT_PORT").Uint16()
+	ingressHTTPEnabled     = app.Flag("ingress-http-enabled", "Enable/Disable the HTTP ingress, which decides on requests via OPA's Data-API.").Default("true").Envar("INGRESS_HTTP_ENABLED").Bool()
+	ingressHTTPHost        = app.Flag("ingress-http-host", "Host the HTTP ingress listens on. Empty for all interfaces.").Envar("INGRESS_HTTP_HOST").String()
+	ingressHTTPPort        = app.Flag("ingress-http-port", "Port of the HTTP ingress.").Default("8181").Envar("INGRESS_HTTP_PORT").Uint16()
+	ingressEnvoyEnabled    = app.Flag("ingress-envoy-enabled", "Enable/Disable the Envoy ingress, which decides on requests via Envoy's ext_authz gRPC API, i.e. to integrate kelon with Istio.").Default("false").Envar("INGRESS_ENVOY_ENABLED").Bool()
+	ingressEnvoyHost       = app.Flag("ingress-envoy-host", "Host the Envoy ingress listens on. Empty for all interfaces.").Envar("INGRESS_ENVOY_HOST").String()
+	ingressEnvoyPort       = app.Flag("ingress-envoy-port", "Port of the Envoy ingress.").Default("9191").Envar("INGRESS_ENVOY_PORT").Uint16()
+	ingressEnvoyDryRun     = app.Flag("ingress-envoy-dry-run", "Enable/Disable the dry run of the Envoy ingress, which allows every request but logs the actual decision.").Default("false").Envar("INGRESS_ENVOY_DRY_RUN").Bool()
+	ingressEnvoyReflection = app.Flag("ingress-envoy-reflection", "Enable/Disable the gRPC reflection of the Envoy ingress.").Default("true").Envar("INGRESS_ENVOY_REFLECTION").Bool()
 
 	// Configs for telemetry
 	metricProvider           = app.Flag("metric-provider", "Provider that is used for metrics [Prometheus|OTLP]").Envar("METRIC_PROVIDER").Enum("Prometheus", "prometheus", "OTLP", "otlp")
@@ -80,12 +86,18 @@ func main() {
 		RegoDir:                  regoDir,
 		OperandDir:               operandDir,
 		PathPrefix:               pathPrefix,
-		Port:                     port,
 		AstSkipUnknown:           astSkipUnknown,
 		AccessDecisionLogLevel:   accessDecisionLogLevel,
-		EnvoyPort:                envoyPort,
-		EnvoyDryRun:              envoyDryRun,
-		EnvoyReflection:          envoyReflection,
+		ManagementHost:           managementHost,
+		ManagementPort:           managementPort,
+		IngressHTTPEnabled:       ingressHTTPEnabled,
+		IngressHTTPHost:          ingressHTTPHost,
+		IngressHTTPPort:          ingressHTTPPort,
+		IngressEnvoyEnabled:      ingressEnvoyEnabled,
+		IngressEnvoyHost:         ingressEnvoyHost,
+		IngressEnvoyPort:         ingressEnvoyPort,
+		IngressEnvoyDryRun:       ingressEnvoyDryRun,
+		IngressEnvoyReflection:   ingressEnvoyReflection,
 		MetricProvider:           metricProvider,
 		TraceProvider:            traceProvider,
 		OtlpMetricExportProtocol: otlpMetricExportProtocol,

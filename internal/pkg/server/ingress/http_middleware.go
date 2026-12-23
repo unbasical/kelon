@@ -1,65 +1,20 @@
-package api
+package ingress
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/pkg/errors"
-	"github.com/sirupsen/logrus"
 	"github.com/unbasical/kelon/internal/pkg/constants"
 	"github.com/unbasical/kelon/internal/pkg/constants/logging"
-	"github.com/unbasical/kelon/internal/pkg/telemetry"
 )
-
-type middlewareOption = func(options *middlewareOptions)
-
-type middlewareOptions struct {
-	headerExtraction bool
-}
-
-func defaultMiddlewareOptions() *middlewareOptions {
-	return &middlewareOptions{
-		headerExtraction: false,
-	}
-}
-
-func withHeaderExtraction(enable bool) middlewareOption {
-	return func(options *middlewareOptions) {
-		options.headerExtraction = enable
-	}
-}
-
-// applyHandlerMiddleware applies monitoring middlewares and additionally configured middlewares like e.g. inputHeaderMappingMiddleware
-func (proxy *restProxy) applyHandlerMiddleware(ctx context.Context, endpoint string, handlerFunc http.HandlerFunc, options ...middlewareOption) http.Handler {
-	ops := defaultMiddlewareOptions()
-	for _, option := range options {
-		option(ops)
-	}
-
-	var wrappedHandler http.Handler = handlerFunc
-
-	if logrus.IsLevelEnabled(logrus.DebugLevel) {
-		wrappedHandler = proxy.applyLoggingMiddleware(wrappedHandler)
-	}
-
-	if ops.headerExtraction {
-		wrappedHandler = proxy.inputHeaderMappingMiddleware(wrappedHandler)
-	}
-
-	wrappedHandler = proxy.appConf.MetricsProvider.WrapHTTPHandler(ctx, wrappedHandler)
-	wrappedHandler = proxy.appConf.TraceProvider.WrapHTTPHandler(ctx, wrappedHandler, endpoint)
-
-	return wrappedHandler
-}
 
 // inputHeaderMappingMiddleware tries to extract values from either the url query (for GET method) or the body and
 // adds available values to the request header before calling the next http.Handler.
 // The values which will be extracted can be configured via configs.Global
-func (proxy *restProxy) inputHeaderMappingMiddleware(next http.Handler) http.Handler {
+func (i *httpIngress) inputHeaderMappingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		var err error
@@ -72,15 +27,15 @@ func (proxy *restProxy) inputHeaderMappingMiddleware(next http.Handler) http.Han
 			body, err = extractInputFromBody(r)
 		}
 		if err != nil {
-			logging.LogForComponent("restProxy").Errorf("Unable to extract input: %s", err.Error())
+			logging.LogForComponent("httpIngress").Errorf("Unable to extract input: %s", err.Error())
 			http.Error(w, "Unable to extract input", http.StatusBadRequest)
 			return
 		}
 
 		// Enrich input with header mappings
-		enriched, err := proxy.applyHeaderMappingsToInput(body, r)
+		enriched, err := i.applyHeaderMappingsToInput(body, r)
 		if err != nil {
-			logging.LogForComponent("restProxy").Errorf("Unable to enrich input: %s", err.Error())
+			logging.LogForComponent("httpIngress").Errorf("Unable to enrich input: %s", err.Error())
 			http.Error(w, "Unable to enrich input", http.StatusInternalServerError)
 			return
 		}
@@ -92,33 +47,13 @@ func (proxy *restProxy) inputHeaderMappingMiddleware(next http.Handler) http.Han
 			err = writeInputToBody(r, enriched)
 		}
 		if err != nil {
-			logging.LogForComponent("restProxy").Errorf("Unable to write input: %s", err.Error())
+			logging.LogForComponent("httpIngress").Errorf("Unable to write input: %s", err.Error())
 			http.Error(w, "Unable to write input", http.StatusInternalServerError)
 			return
 		}
 
 		// Add header mapping here
 		next.ServeHTTP(w, r)
-	})
-}
-
-// applyLoggingMiddleware wraps the provided http.Handler with basic logging containing in addition to url and method
-// the request header, response status and the handling duration
-func (proxy *restProxy) applyLoggingMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-
-		pw := telemetry.NewPassThroughResponseWriter(w)
-		next.ServeHTTP(pw, r)
-
-		duration := time.Since(start)
-		logging.LogForComponent("restProxy").
-			WithField("method", r.Method).
-			WithField("url", r.URL.Path).
-			WithField("headers", r.Header).
-			WithField("status", pw.StatusCode()).
-			WithField("duration", duration.String()).
-			Debug("Request processed")
 	})
 }
 
@@ -174,7 +109,7 @@ func writeInputToBody(r *http.Request, body map[string]any) error {
 }
 
 // applyHeaderMappingsToInput inserts the Header (specified by the config) into the input
-func (proxy *restProxy) applyHeaderMappingsToInput(body map[string]any, r *http.Request) (map[string]any, error) {
+func (i *httpIngress) applyHeaderMappingsToInput(body map[string]any, r *http.Request) (map[string]any, error) {
 	var input map[string]any
 	value, ok := body[constants.Input]
 	if !ok {
@@ -184,7 +119,7 @@ func (proxy *restProxy) applyHeaderMappingsToInput(body map[string]any, r *http.
 		return nil, errors.Errorf("Mismatched type for body[%s]. Expected %T but got %T", constants.Input, input, value)
 	}
 
-	for _, mapping := range proxy.appConf.Global.Input.HeaderMapping {
+	for _, mapping := range i.appConf.Global.Input.HeaderMapping {
 		headerValue := r.Header.Get(mapping.Name)
 		if headerValue == "" {
 			continue

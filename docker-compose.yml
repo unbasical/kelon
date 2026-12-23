@@ -7,6 +7,7 @@ services:
       - compose_network
     ports:
       - "8181:8181"
+      - "8182:8182"
       - "9191:9191"
     volumes:
       - ./examples/docker-compose/config/:/conf
@@ -17,7 +18,7 @@ services:
       - REGO_DIR=/policies
       - CONFIG_WATCHER_PATH=/policies
       - CALL_OPERANDS_DIR=/call-operands
-      - ENVOY_PORT=9191
+      - INGRESS_ENVOY_ENABLED=true
 
   envoy:
     image: envoyproxy/envoy:v1.33-latest
