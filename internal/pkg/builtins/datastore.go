@@ -16,7 +16,7 @@ func makeBuiltinDatastoreFuncImpl() func(_ rego.BuiltinContext, _ []*ast.Term) (
 // makeBuiltinDatastoreFuncDecl creates the rego function definition for the datastore call-operand function
 func makeBuiltinDatastoreFuncDecl(name string, argc int) *rego.Function {
 	args := make([]types.Type, argc)
-	for i := 0; i < argc; i++ {
+	for i := range argc {
 		args[i] = types.A
 	}
 
