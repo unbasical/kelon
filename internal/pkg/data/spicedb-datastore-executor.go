@@ -39,6 +39,10 @@ const (
 	spiceDBConsistencyMinimizeLatency = "minimize_latency"
 )
 
+// spiceDBMaxIdleConnections bounds the connections to SpiceDB that are kept open for reuse. Go's default of two
+// per host would open and close a connection for nearly every check once a few requests run in parallel.
+const spiceDBMaxIdleConnections = 256
+
 const spiceDBHasPermission = "PERMISSIONSHIP_HAS_PERMISSION"
 
 // spiceDBObjectReference mirrors the v1 HTTP/JSON gateway's ObjectReference
@@ -132,7 +136,7 @@ func (ds *spiceDBDatastoreExecutor) Configure(appConf *configs.AppConfig, alias 
 	ds.token = token
 	ds.consistency = consistency
 	ds.timeout = timeout
-	ds.client = &http.Client{}
+	ds.client = newSpiceDBClient()
 
 	// Ping SpiceDB for 60 seconds every 3 seconds
 	if err := pingUntilReachable(alias, ds.ping); err != nil {
@@ -143,6 +147,17 @@ func (ds *spiceDBDatastoreExecutor) Configure(appConf *configs.AppConfig, alias 
 	ds.configured = true
 	logging.LogForComponent("spiceDBDatastoreExecutor").Infof("Configured [%s]", alias)
 	return nil
+}
+
+// newSpiceDBClient returns an HTTP client which keeps enough idle connections for parallel checks
+func newSpiceDBClient() *http.Client {
+	transport := &http.Transport{}
+	if defaults, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = defaults.Clone()
+	}
+	transport.MaxIdleConns = spiceDBMaxIdleConnections
+	transport.MaxIdleConnsPerHost = spiceDBMaxIdleConnections
+	return &http.Client{Transport: transport}
 }
 
 // ping treats any HTTP response (regardless of status) as reachable and only transport errors as unreachable

@@ -2,9 +2,12 @@ package data
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -144,6 +147,40 @@ func Test_SpiceDBExecutor_HTTPErrorPropagates(t *testing.T) {
 	}})
 	assert.ErrorContains(t, err, "status 500")
 	assert.False(t, decision)
+}
+
+func Test_SpiceDBExecutor_ReusesConnections(t *testing.T) {
+	const checksInParallel = 8
+
+	// Every check waits until all of its round have arrived, so each one needs a connection of its own.
+	var arrived sync.WaitGroup
+	var opened atomic.Int32
+
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/permissions/check" {
+			arrived.Done()
+			arrived.Wait()
+		}
+		_, _ = w.Write([]byte(`{"permissionship": "PERMISSIONSHIP_NO_PERMISSION"}`))
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	server.Start()
+	t.Cleanup(server.Close)
+
+	executor := newTestSpiceDBExecutor(t, server.URL, map[string]string{})
+	checks := slices.Repeat([]SpiceDBCheck{{Object: "asset:1", Permission: "view", Subject: "user:alice"}}, checksInParallel)
+
+	for range 3 {
+		arrived.Add(checksInParallel)
+		_, err := executor.Execute(t.Context(), data.DatastoreQuery{Statement: checks})
+		assert.NoError(t, err)
+	}
+
+	assert.EqualValues(t, checksInParallel, opened.Load())
 }
 
 func Test_SpiceDBExecutor_MalformedReference(t *testing.T) {
