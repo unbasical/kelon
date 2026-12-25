@@ -6,7 +6,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/unbasical/kelon/pkg/telemetry"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // AppConfig represents the configuration for the entire app.
