@@ -9,9 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
-	"github.com/gorilla/mux"
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/bundle"
 	"github.com/open-policy-agent/opa/v1/plugins"
@@ -46,7 +45,7 @@ type decisionContext struct {
 	Authentication bool
 	Duration       time.Duration
 	Error          error
-	CorrelationID  uuid.UUID
+	CorrelationID  string
 }
 
 /*
@@ -247,8 +246,7 @@ func (proxy *restProxy) handleV1PolicyGet(w http.ResponseWriter, r *http.Request
 	engine := (*proxy.config.Compiler).GetEngine()
 
 	// Parse Path
-	vars := mux.Vars(r)
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(vars[constants.URLParamID], "/"))
+	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -333,8 +331,7 @@ func (proxy *restProxy) handleV1PolicyPut(w http.ResponseWriter, r *http.Request
 	}
 
 	// Parse Path
-	vars := mux.Vars(r)
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(vars[constants.URLParamID], "/"))
+	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -403,8 +400,7 @@ func (proxy *restProxy) handleV1PolicyDelete(w http.ResponseWriter, r *http.Requ
 	engine := (*proxy.config.Compiler).GetEngine()
 
 	// Parse Path
-	vars := mux.Vars(r)
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(vars[constants.URLParamID], "/"))
+	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -624,8 +620,8 @@ func parsePatchPathEscaped(str string) (path storage.Path, ok bool) {
 		// the substitutions in this order, an implementation avoids the error of
 		// turning '~01' first into '~1' and then into '/', which would be
 		// incorrect (the string '~01' correctly becomes '~1' after transformation)."
-		path[i] = strings.Replace(path[i], "~1", "/", -1)
-		path[i] = strings.Replace(path[i], "~0", "~", -1)
+		path[i] = strings.ReplaceAll(path[i], "~1", "/")
+		path[i] = strings.ReplaceAll(path[i], "~0", "~")
 	}
 	return
 }
@@ -806,7 +802,7 @@ func (proxy *restProxy) writeDeny(ctx context.Context, w http.ResponseWriter, lo
 
 	if loggingInfo.Error != nil {
 		logFields[logging.LabelError] = loggingInfo.Error.Error()
-		logFields[logging.LabelCorrelation] = loggingInfo.CorrelationID.String()
+		logFields[logging.LabelCorrelation] = loggingInfo.CorrelationID
 	}
 
 	logging.LogAccessDecision(proxy.config.AccessDecisionLogLevel, "DENY", "policyCompiler", logFields)
@@ -825,6 +821,6 @@ func loggingContextFromDecision(decision *opa.Decision, duration time.Duration) 
 func wrapErrorInLoggingContext(err error) *decisionContext {
 	return &decisionContext{
 		Error:         err,
-		CorrelationID: uuid.New(),
+		CorrelationID: uuid.New().String(),
 	}
 }

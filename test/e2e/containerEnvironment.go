@@ -2,11 +2,10 @@ package e2e
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 
 	"github.com/pkg/errors"
-	tc "github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/compose"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
@@ -20,6 +19,8 @@ const (
 	ServiceMySQL ServiceID = "mysql"
 	// ServiceMongoDB represents a MongoDB instance
 	ServiceMongoDB ServiceID = "mongo"
+	// ServiceEnvoy represents an Envoy proxy instance
+	ServiceEnvoy ServiceID = "envoy"
 )
 
 // serviceFromString checks the provided string is a known ServiceID
@@ -31,13 +32,25 @@ func serviceFromString(value string) (ServiceID, error) {
 		return ServiceMySQL, nil
 	case string(ServicePostgreSQL):
 		return ServicePostgreSQL, nil
+	case string(ServiceEnvoy):
+		return ServiceEnvoy, nil
 	default:
 		return "", errors.Errorf("unknown service %s", value)
 	}
 }
 
-// ContainerConfiguration configures e.g. wait strategies and ports for the container
+// composeService returns the name of the service in the docker-compose file
+func (s ServiceID) composeService() string {
+	if s == ServicePostgreSQL {
+		return "postgres"
+	}
+
+	return string(s)
+}
+
+// ContainerConfiguration configures e.g. compose files, wait strategies and ports for the containers
 type ContainerConfiguration struct {
+	composeFiles   []string
 	waitStrategies map[ServiceID]wait.Strategy
 	exposePorts    map[ServiceID][]string
 }
@@ -46,7 +59,8 @@ type ContainerConfiguration struct {
 type ContainerEnvironment struct {
 	configured     bool
 	running        bool
-	container      map[ServiceID]tc.Container
+	stack          *compose.DockerCompose
+	composeFiles   []string
 	waitStrategies map[ServiceID]wait.Strategy
 	portsToExpose  map[ServiceID][]string
 	exposedPorts   map[ServiceID]map[string]string
@@ -56,7 +70,7 @@ func newE2EEnvironment() *ContainerEnvironment {
 	return &ContainerEnvironment{
 		configured:     false,
 		running:        false,
-		container:      map[ServiceID]tc.Container{},
+		composeFiles:   []string{},
 		waitStrategies: map[ServiceID]wait.Strategy{},
 		portsToExpose:  map[ServiceID][]string{},
 		exposedPorts:   map[ServiceID]map[string]string{},
@@ -65,13 +79,14 @@ func newE2EEnvironment() *ContainerEnvironment {
 
 // Configure the environment but does not start it yet
 func (env *ContainerEnvironment) Configure(config ContainerConfiguration) {
+	env.composeFiles = config.composeFiles
 	env.waitStrategies = config.waitStrategies
 	env.portsToExpose = config.exposePorts
 
 	env.configured = true
 }
 
-// Start starts all required container for the E2E tests (PostgreSQL, MongoDB, MySql) and waits for them to be up
+// Start starts every service with ports to expose from the compose files and waits for them to be up
 func (env *ContainerEnvironment) Start(ctx context.Context) error {
 	if env.running {
 		return nil
@@ -81,109 +96,53 @@ func (env *ContainerEnvironment) Start(ctx context.Context) error {
 		return errors.Errorf("environment not configured")
 	}
 
-	postgresMntPath, err := filepath.Abs("../../examples/docker-compose/init/Init-Postgres.sql")
+	stack, err := compose.NewDockerComposeWith(compose.WithStackFiles(env.composeFiles...))
 	if err != nil {
 		return err
 	}
 
-	postgres := tc.ContainerRequest{
-		Image: "docker.io/postgres:15",
-		Env: map[string]string{
-			"POSTGRES_DB":       "appstore",
-			"POSTGRES_USER":     "You",
-			"POSTGRES_PASSWORD": "SuperSecure",
-		},
-		Files: []tc.ContainerFile{
-			{
-				HostFilePath:      postgresMntPath,
-				ContainerFilePath: "/docker-entrypoint-initdb.d/Init-Postgres.sql",
-				FileMode:          0o644,
-			},
-		},
-	}
-	if strategy, ok := env.waitStrategies[ServicePostgreSQL]; ok {
-		postgres.WaitingFor = strategy
-	}
-	if ports, ok := env.portsToExpose[ServicePostgreSQL]; ok {
-		postgres.ExposedPorts = ports
+	for service, strategy := range env.waitStrategies {
+		stack.WaitForService(service.composeService(), strategy)
 	}
 
-	if cErr := env.startContainer(ctx, &postgres, ServicePostgreSQL); cErr != nil {
-		return cErr
+	services := make([]string, 0, len(env.portsToExpose))
+	for service := range env.portsToExpose {
+		services = append(services, service.composeService())
 	}
 
-	mysqlMntPath, err := filepath.Abs("../../examples/docker-compose/init/Init-MySql.sql")
-	if err != nil {
-		return err
-	}
-
-	mysql := tc.ContainerRequest{
-		Image: "docker.io/mysql:8",
-		Env: map[string]string{
-			"MYSQL_DATABASE":      "appstore",
-			"MYSQL_USER":          "You",
-			"MYSQL_PASSWORD":      "SuperSecure",
-			"MYSQL_ROOT_PASSWORD": "root-beats-everything",
-		},
-		Files: []tc.ContainerFile{
-			{
-				HostFilePath:      mysqlMntPath,
-				ContainerFilePath: "/docker-entrypoint-initdb.d/Init-MySql.sql",
-				FileMode:          0o644,
-			},
-		},
-	}
-	if strategy, ok := env.waitStrategies[ServiceMySQL]; ok {
-		mysql.WaitingFor = strategy
-	}
-	if ports, ok := env.portsToExpose[ServiceMySQL]; ok {
-		mysql.ExposedPorts = ports
-	}
-	if cErr := env.startContainer(ctx, &mysql, ServiceMySQL); cErr != nil {
-		return cErr
-	}
-
-	mongoMntPath, err := filepath.Abs("../../examples/docker-compose/init/Init-Mongo.js")
-	if err != nil {
-		return err
-	}
-
-	mongo := tc.ContainerRequest{
-		Image: "docker.io/mongo:6",
-		Env: map[string]string{
-			"MONGO_INITDB_ROOT_USERNAME": "Root",
-			"MONGO_INITDB_ROOT_PASSWORD": "RootPwd",
-			"MONGO_INITDB_DATABASE":      "appstore",
-		},
-		Files: []tc.ContainerFile{
-			{
-				HostFilePath:      mongoMntPath,
-				ContainerFilePath: "/docker-entrypoint-initdb.d/init-mongo.js",
-				FileMode:          0o644,
-			},
-		},
-	}
-	if strategy, ok := env.waitStrategies[ServiceMongoDB]; ok {
-		mongo.WaitingFor = strategy
-	}
-	if ports, ok := env.portsToExpose[ServiceMongoDB]; ok {
-		mongo.ExposedPorts = ports
-	}
-	if err := env.startContainer(ctx, &mongo, ServiceMongoDB); err != nil {
-		return err
-	}
-
+	// Mark as running before Up, so Stop also tears down a partially started stack
+	env.stack = stack
 	env.running = true
+
+	if err := stack.Up(ctx, compose.RunServices(services...)); err != nil {
+		return err
+	}
+
+	for service, ports := range env.portsToExpose {
+		for _, p := range ports {
+			mapped, pErr := env.Port(ctx, service, p)
+			if pErr != nil {
+				return pErr
+			}
+
+			if toExpose, ok := env.exposedPorts[service]; ok {
+				toExpose[p] = mapped
+			} else {
+				env.exposedPorts[service] = map[string]string{
+					p: mapped,
+				}
+			}
+		}
+	}
 
 	return nil
 }
 
-// Stop will terminate all running container
+// Stop will tear down the compose stack including its volumes
 func (env *ContainerEnvironment) Stop(ctx context.Context) {
 	if env.running {
-		for _, container := range env.container {
-			_ = container.Terminate(ctx)
-		}
+		_ = env.stack.Down(ctx, compose.RemoveOrphans(true), compose.RemoveVolumes(true))
+		_ = env.stack.Close()
 
 		env.running = false
 	}
@@ -191,9 +150,9 @@ func (env *ContainerEnvironment) Stop(ctx context.Context) {
 
 // Host tries to get host where the container port is exposed
 func (env *ContainerEnvironment) Host(ctx context.Context, service ServiceID) (string, error) {
-	c, ok := env.container[service]
-	if !ok {
-		return "", errors.Errorf("unable to find service [%s]", service)
+	c, err := env.stack.ServiceContainer(ctx, service.composeService())
+	if err != nil {
+		return "", errors.Wrapf(err, "unable to find service [%s]", service)
 	}
 
 	return c.Host(ctx)
@@ -201,9 +160,9 @@ func (env *ContainerEnvironment) Host(ctx context.Context, service ServiceID) (s
 
 // Port tries get externally mapped port for a container port
 func (env *ContainerEnvironment) Port(ctx context.Context, service ServiceID, port string) (string, error) {
-	c, ok := env.container[service]
-	if !ok {
-		return "", errors.Errorf("unable to find service [%s]", service)
+	c, err := env.stack.ServiceContainer(ctx, service.composeService())
+	if err != nil {
+		return "", errors.Wrapf(err, "unable to find service [%s]", service)
 	}
 
 	p, err := c.MappedPort(ctx, port)
@@ -212,34 +171,4 @@ func (env *ContainerEnvironment) Port(ctx context.Context, service ServiceID, po
 	}
 
 	return strings.Split(p.String(), "/")[0], nil
-}
-
-// startContainer starts a single container and exposes requested ports
-func (env *ContainerEnvironment) startContainer(ctx context.Context, req *tc.ContainerRequest, name ServiceID) error {
-	c, err := tc.GenericContainer(ctx, tc.GenericContainerRequest{
-		ContainerRequest: *req,
-		Started:          true,
-	})
-	if err != nil {
-		return err
-	}
-
-	env.container[name] = c
-
-	for _, p := range env.portsToExpose[name] {
-		mapped, pErr := env.Port(ctx, name, p)
-		if pErr != nil {
-			return pErr
-		}
-
-		if toExpose, ok := env.exposedPorts[name]; ok {
-			toExpose[p] = mapped
-		} else {
-			env.exposedPorts[name] = map[string]string{
-				p: mapped,
-			}
-		}
-	}
-
-	return nil
 }

@@ -111,7 +111,7 @@ func (m *metrics) Configure(ctx context.Context) error {
 	m.instrumentVersion(ctx)
 
 	// Instrument Runtime
-	if err := otelrun.Start(otelrun.WithMinimumReadMemStatsInterval(time.Second)); err != nil {
+	if err := otelrun.Start(otelrun.WithMinimumRefreshInterval(time.Second)); err != nil {
 		return err
 	}
 
