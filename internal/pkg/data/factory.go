@@ -42,6 +42,7 @@ func makeExecutingDatastores(config *configs.ExternalConfig) map[string]*data.Da
 }
 
 // makeLoggingDatastores instantiates database type specific datastore logging backends
+// that write each query to dsLoggingWriter, or to the log without one, and answer it with true.
 func makeLoggingDatastores(config *configs.ExternalConfig, dsLoggingWriter io.Writer) map[string]*data.Datastore {
 	result := make(map[string]*data.Datastore)
 	for dsName, ds := range config.Datastores {
