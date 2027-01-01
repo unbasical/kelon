@@ -9,7 +9,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/unbasical/kelon/configs"
 	"github.com/unbasical/kelon/pkg/constants"
-	"github.com/unbasical/kelon/pkg/constants/logging"
+
 	"github.com/unbasical/kelon/pkg/data"
 
 	// Import mysql dirver
@@ -19,8 +19,9 @@ import (
 )
 
 type sqlDatastoreExecutor struct {
-	dbPool  *sql.DB
-	appConf *configs.AppConfig
+	dbPool         *sql.DB
+	readinessQuery string
+	appConf        *configs.AppConfig
 }
 
 // NewSQLDatastoreExecutor instantiates a new DatastoreExecutor, which can be used for MySQL and PostgreSQL queries.
@@ -48,17 +49,24 @@ func (ds *sqlDatastoreExecutor) Configure(appConf *configs.AppConfig, alias stri
 	// Configure metadata
 	metadataError := ds.applyMetadataConfigs(conf, db)
 	if metadataError != nil {
-		return errors.Wrap(err, "sqlDatastoreExecutor: Error while configuring metadata")
+		_ = db.Close()
+		return errors.Wrap(metadataError, "sqlDatastoreExecutor: Error while configuring metadata")
 	}
 
 	// Ping database for 60 seconds every 3 seconds
-	err = pingUntilReachable(alias, db.Ping)
+	err = pingUntilReachable(alias, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return db.PingContext(ctx)
+	})
 	if err != nil {
+		_ = db.Close()
 		return errors.Wrap(err, "sqlDatastoreExecutor:")
 	}
 
 	ds.appConf = appConf
 	ds.dbPool = db
+	ds.readinessQuery = conf.Metadata["readinessQuery"]
 	return nil
 }
 
@@ -95,39 +103,42 @@ func (ds *sqlDatastoreExecutor) applyMetadataConfigs(conf *configs.Datastore, db
 }
 
 // Execute -- see data.DatastoreExecutor
-func (ds *sqlDatastoreExecutor) Execute(_ context.Context, query data.DatastoreQuery) (bool, error) {
+func (ds *sqlDatastoreExecutor) Execute(ctx context.Context, query data.DatastoreQuery) (bool, error) {
 	sqlStatement, ok := query.Statement.(string)
 	if !ok {
 		return false, errors.Errorf("Passed statement was not of type string but of type: %T", query.Statement)
 	}
 
-	// execute query against DB
-	rows, err := ds.dbPool.Query(sqlStatement, query.Parameters...)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	rows, err := ds.dbPool.QueryContext(ctx, sqlStatement, query.Parameters...)
 	if err != nil {
-		return false, errors.Wrap(err, "sqlDatastoreExecutor: Error while executing statement")
+		return false, errors.Wrap(err, "execute datastore query")
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			logging.LogForComponent("sqlDatastoreExecutor").Panic("Unable to close Result-Set!")
-		}
-	}()
-
-	// check result for non-zero result in count column
-	result := false
+	defer func() { _ = rows.Close() }()
+	allowed := false
 	for rows.Next() {
 		var count int
 		if err := rows.Scan(&count); err != nil {
-			return false, errors.Wrap(err, "SqlDatastore: Unable to read result")
+			return false, errors.Wrap(err, "read datastore count")
 		}
-		if count > 0 {
-			logging.LogForComponent("sqlDatastoreExecutor").Debugf("Result row with count %d found! -> ALLOWED", count)
-			result = true
-			break
-		}
+		allowed = allowed || count > 0
 	}
-
-	if !result {
-		logging.LogForComponent("sqlDatastoreExecutor").Debugf("No resulting row with count > 0 found! -> DENIED")
+	if err := rows.Err(); err != nil {
+		return false, errors.Wrap(err, "read datastore rows")
 	}
-	return result, nil
+	return allowed, rows.Close()
 }
+
+func (ds *sqlDatastoreExecutor) Ready(ctx context.Context) error {
+	if ds.dbPool == nil {
+		return errors.New("uninitialized database pool")
+	}
+	if ds.readinessQuery == "" {
+		return ds.dbPool.PingContext(ctx)
+	}
+	var result any
+	return ds.dbPool.QueryRowContext(ctx, ds.readinessQuery).Scan(&result)
+}
+
+func (ds *sqlDatastoreExecutor) Close(_ context.Context) error { return ds.dbPool.Close() }

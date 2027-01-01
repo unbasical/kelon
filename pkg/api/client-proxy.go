@@ -17,7 +17,9 @@ import (
 // As a result of that, two ClientProxies that proxy different types of requests (i.e. gRPC and HTTP) should be able
 // to run in parallel.
 type ClientProxyConfig struct {
-	Compiler *opa.PolicyCompiler
+	Compiler    *opa.PolicyCompiler
+	Ready       func(context.Context) error
+	LocalWrites bool
 	opa.PolicyCompilerConfig
 }
 
@@ -44,7 +46,7 @@ type ClientProxy interface {
 
 	// Stop() will make the ClientProxy to shutdown gracefully.
 	//
-	// This process should be implemented in a non-blocking manner!
+	// Wait for in-flight calls until the deadline.
 	// If the ClientProxy was not started before, or any error occurred during shutdown, an error will be returned (otherwise nil).
 	Stop(deadline time.Duration) error
 }

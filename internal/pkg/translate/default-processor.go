@@ -3,7 +3,6 @@ package translate
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/open-policy-agent/opa/v1/ast"
@@ -42,9 +41,14 @@ func (p *astProcessor) Process(_ context.Context, query ast.Body) (data.Node, er
 	p.operands = util.Stack[[]data.Node]{}
 	p.errors = []string{}
 
-	// NEW ERA
 	var clause data.Node
 	p.translateQuery(query)
+	if p.fromEntity == nil {
+		p.errors = append(p.errors, "residual has no datastore entity")
+	}
+	if len(p.errors) > 0 {
+		return nil, internalErrors.InvalidRequestTranslation{Causes: p.errors}
+	}
 	condition := data.Condition{Clause: data.Conjunction{Clauses: append(p.conjunctions[:0:0], p.conjunctions...)}}
 
 	// Add new Query
@@ -59,11 +63,6 @@ func (p *astProcessor) Process(_ context.Context, query ast.Body) (data.Node, er
 	p.conjunctions = p.conjunctions[:0]
 	p.fromEntity = nil
 	p.link = make(map[string]any)
-
-	// AST transformation did produce errors
-	if len(p.errors) > 0 {
-		return nil, internalErrors.InvalidRequestTranslation{Causes: p.errors}
-	}
 
 	return clause, nil
 }
@@ -153,13 +152,13 @@ func (p *astProcessor) translateExpr(node *ast.Expr) bool {
 func (p *astProcessor) translateTerm(node *ast.Term) bool {
 	switch v := node.Value.(type) {
 	case ast.Boolean:
-		util.AppendToTopChecked("astProcessor", &p.operands, makeConstant(v.String()))
+		util.AppendToTopChecked("astProcessor", &p.operands, data.Node(data.Constant{Value: v.String(), IsBoolean: true}))
 		return true
 	case ast.String:
-		util.AppendToTopChecked("astProcessor", &p.operands, makeConstant(v.String()))
+		util.AppendToTopChecked("astProcessor", &p.operands, data.Node(data.Constant{Value: string(v)}))
 		return true
 	case ast.Number:
-		util.AppendToTopChecked("astProcessor", &p.operands, makeConstant(v.String()))
+		util.AppendToTopChecked("astProcessor", &p.operands, data.Node(data.Constant{Value: v.String(), IsNumeric: true}))
 		return true
 	case ast.Ref:
 		if len(v) >= 3 {
@@ -200,56 +199,8 @@ func (p *astProcessor) translateTerm(node *ast.Term) bool {
 	return false
 }
 
-func makeConstant(value string) data.Node {
-	// Convert "<Const>" to <Const>
-	value, err := unquote(value)
-	if err != nil {
-		logging.LogForComponent("astProcessor").Panicf("Error triming surrounding quotes: %s", err)
-	}
-
-	// Const is int
-	if num, err := strconv.Atoi(value); err == nil {
-		return &data.Constant{
-			Value:     fmt.Sprintf("%d", num),
-			IsNumeric: true,
-			IsInt:     true,
-			IsFloat32: false,
-		}
-	}
-
-	// Const is float
-	if num, err := strconv.ParseFloat(value, 32); err == nil {
-		return &data.Constant{
-			Value:     fmt.Sprintf("%f", num),
-			IsNumeric: true,
-			IsInt:     false,
-			IsFloat32: true,
-		}
-	}
-
-	// Const is string
-	return &data.Constant{
-		Value:     value,
-		IsNumeric: false,
-		IsInt:     false,
-		IsFloat32: false,
-	}
-}
-
 func normalizeString(value string) string {
 	return strings.ReplaceAll(value, "\"", "")
-}
-
-func unquote(s string) (string, error) {
-	if len(s) < 2 {
-		return s, nil
-	}
-
-	if rune(s[0]) == '"' && rune(s[len(s)-1]) == '"' {
-		return strconv.Unquote(s)
-	}
-
-	return s, nil
 }
 
 func keys(input map[string]any) []string {

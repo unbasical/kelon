@@ -2,7 +2,14 @@ package request
 
 import (
 	"github.com/unbasical/kelon/configs"
+	"net/url"
 )
+
+// Input is shared by the compiler, processor and mapper.
+type Input struct {
+	Method string
+	URL    *url.URL
+}
 
 // PathProcessorConfig contains all configuration needed by a single request.PathProcessor to run.
 //
@@ -37,10 +44,6 @@ type PathProcessor interface {
 	// Please note that Configure has to be called once before the component can be used (Otherwise Process() will return an error)!
 	Configure(appConf *configs.AppConfig, processorConf *PathProcessorConfig) error
 
-	// Process processes an incoming path by parsing and afterward mapping it to a Datastore and a Package.
-	//
-	// To make the implementation more flexible, the PathMapper itself decides which type of input it needs.
-	// Therefore, an appropriate interface like request.UrlProcessorInput should be used to transport the needed information
-	// for path processing.
-	Process(input any) (*PathProcessorOutput, error)
+	// Process parses and maps the request.
+	Process(input *Input) (*PathProcessorOutput, error)
 }

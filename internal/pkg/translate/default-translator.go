@@ -2,6 +2,8 @@ package translate
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/open-policy-agent/opa/v1/rego"
@@ -85,13 +87,16 @@ func (trans *astTranslator) Process(ctx context.Context, response *rego.PartialQ
 		datastoreSpecificQueries[preprocessed.datastore] = data.Union{Clauses: append(union.Clauses, processedQuery)}
 	}
 
-	for datastore, specificQuery := range datastoreSpecificQueries {
+	// Evaluate all alternatives in stable order. Errors take precedence over a positive result.
+	allowed := false
+	for _, datastore := range slices.Sorted(maps.Keys(datastoreSpecificQueries)) {
+		specificQuery := datastoreSpecificQueries[datastore]
 		targetDB, ok := trans.config.Datastores[datastore]
 		if !ok {
 			return false, errors.Errorf("AstTranslator: Unable to find datastore: %s", datastore)
 		}
 
-		pkg := ctx.Value(constants.ContextKeyRegoPackage).(string)
+		pkg, _ := ctx.Value(constants.ContextKeyRegoPackage).(string)
 		labels := map[string]string{
 			constants.LabelRegoPackage: pkg,
 			constants.LabelDBPoolName:  datastore,
@@ -104,7 +109,7 @@ func (trans *astTranslator) Process(ctx context.Context, response *rego.PartialQ
 			duration := time.Since(startTime)
 
 			// Update Metrics
-			trans.appConf.MetricsProvider.UpdateHistogramMetric(ctx, constants.InstrumentDecisionDuration, duration.Milliseconds(), labels)
+			trans.appConf.MetricsProvider.UpdateHistogramMetric(ctx, constants.InstrumentDBQueryDuration, duration.Milliseconds(), labels)
 			return decision, err
 		}
 
@@ -113,9 +118,7 @@ func (trans *astTranslator) Process(ctx context.Context, response *rego.PartialQ
 			return false, err
 		}
 
-		if res.(bool) {
-			return true, nil
-		}
+		allowed = allowed || res.(bool)
 	}
-	return false, nil
+	return allowed, nil
 }

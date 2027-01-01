@@ -17,8 +17,6 @@ func (k *Kelon) StartValidate() {
 		k.logger.Fatalf("Kelon was not configured! Please call Configure()!")
 	}
 
-	k.makeConfigWatcher(configs.FileConfigLoader{}, k.config.ConfigWatcherPath)
-
 	confLoader := configs.FileConfigLoader{FilePath: *k.config.ConfigPath}
 	loadedConf, err := confLoader.Load()
 	if err != nil {

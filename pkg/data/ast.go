@@ -70,6 +70,7 @@ type Operator struct {
 type Constant struct {
 	Value     string
 	IsNumeric bool
+	IsBoolean bool
 	IsInt     bool
 	IsFloat32 bool
 }

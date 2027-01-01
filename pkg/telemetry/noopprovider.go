@@ -48,14 +48,6 @@ func (n *noopMetricsProvider) GetGrpcInstrumentationHandler() stats.Handler {
 func (n *noopMetricsProvider) UpdateHistogramMetric(_ context.Context, _ constants.MetricInstrument, _ any, _ map[string]string) {
 }
 
-// UpdateGaugeMetric - see telemetry.MetricsProvider
-func (n *noopMetricsProvider) UpdateGaugeMetric(_ context.Context, _ constants.MetricInstrument, _ any, _ map[string]string) {
-}
-
-// UpdateCounterMetric - see telemetry.MetricsProvider
-func (n *noopMetricsProvider) UpdateCounterMetric(_ context.Context, _ constants.MetricInstrument, _ any, _ map[string]string) {
-}
-
 // Shutdown - see telemetry.MetricsProvider
 func (n *noopMetricsProvider) Shutdown(_ context.Context) {
 }
@@ -80,11 +72,6 @@ func (n *noopTraceProvider) WrapHTTPHandler(_ context.Context, handler http.Hand
 
 func (n *noopTraceProvider) GetGrpcInstrumentationHandler() stats.Handler {
 	return &noopGrpcStatsHandler{}
-}
-
-// ExecuteWithRootSpan - see telemetry.TraceProvider
-func (n *noopTraceProvider) ExecuteWithRootSpan(ctx context.Context, function SpanFunction, _ string, _ map[string]string, args ...any) (any, error) {
-	return function(ctx, args...)
 }
 
 // ExecuteWithChildSpan - see telemetry.TraceProvider

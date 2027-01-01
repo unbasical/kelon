@@ -71,3 +71,21 @@ func (ds *defaultDatastore) Execute(ctx context.Context, astQuery data.Node) (bo
 	// Execute native Query
 	return ds.executor.Execute(ctx, dsQuery)
 }
+
+// Managed resources are present only for live database executors.
+type Managed interface {
+	Ready(context.Context) error
+	Close(context.Context) error
+}
+
+func Resources(stores map[string]*data.Datastore) []Managed {
+	var resources []Managed
+	for _, store := range stores {
+		if ds, ok := (*store).(*defaultDatastore); ok {
+			if managed, ok := ds.executor.(Managed); ok {
+				resources = append(resources, managed)
+			}
+		}
+	}
+	return resources
+}

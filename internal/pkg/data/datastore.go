@@ -79,34 +79,39 @@ func validateConnection(alias string, conn map[string]string) error {
 	return nil
 }
 
-// getConnectionStringForPlatform builds a connection string from the connection options for a specific platform
-func getConnectionStringForPlatform(platform string, conn map[string]string) string {
-	params := extractAndSortConnectionParameters(conn)
-
-	switch platform {
-	case data.TypePostgres:
-		return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s%s", params.host, params.port, params.user, params.password, params.dbname, createConnOptionsString(params.options, " ", " "))
-	case data.TypeMysql:
-		return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s%s", params.user, params.password, params.host, params.port, params.dbname, createConnOptionsString(params.options, "&", "?"))
-	case data.TypeMongo:
-		return fmt.Sprintf("mongodb://%s:%s@%s:%s/%s%s", params.user, params.password, params.host, params.port, params.dbname, createConnOptionsString(params.options, "&", "?"))
-	default:
-		logging.LogForComponent("datastore").Panic(fmt.Sprintf("Platform [%s] is not a supported DatastoreTranslator!", platform))
-		return ""
-	}
+type backend struct {
+	translator    func() data.DatastoreTranslator
+	executor      func() data.DatastoreExecutor
+	connection    func(connParams) string
+	placeholder   func(int) string
+	defaultSchema string
 }
 
-// getPreparePlaceholderForPlatform returns the platform specific placeholder for prepared statements
-func getPreparePlaceholderForPlatform(platform string, argCounter int) string {
-	switch platform {
-	case data.TypePostgres:
-		return fmt.Sprintf("$%d", argCounter)
-	case data.TypeMysql:
-		return "?"
-	default:
-		logging.LogForComponent("datastore").Panic(fmt.Sprintf("Platform [%s] is not a supported for prepared statements!", platform))
-		return ""
-	}
+var backends = map[string]backend{
+	data.TypePostgres: {
+		translator: NewSQLDatastoreTranslator, executor: NewSQLDatastoreExecutor,
+		connection: func(p connParams) string {
+			return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s%s", p.host, p.port, p.user, p.password, p.dbname, createConnOptionsString(p.options, " ", " "))
+		},
+		placeholder: func(i int) string { return fmt.Sprintf("$%d", i) }, defaultSchema: "public",
+	},
+	data.TypeMysql: {
+		translator: NewSQLDatastoreTranslator, executor: NewSQLDatastoreExecutor,
+		connection: func(p connParams) string {
+			return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s%s", p.user, p.password, p.host, p.port, p.dbname, createConnOptionsString(p.options, "&", "?"))
+		},
+		placeholder: func(int) string { return "?" },
+	},
+	data.TypeMongo: {
+		translator: NewMongoDatastoreTranslator, executor: NewMongoDatastoreExecuter,
+		connection: func(p connParams) string {
+			return fmt.Sprintf("mongodb://%s:%s@%s:%s/%s%s", p.user, p.password, p.host, p.port, p.dbname, createConnOptionsString(p.options, "&", "?"))
+		},
+	},
+}
+
+func getConnectionStringForPlatform(platform string, conn map[string]string) string {
+	return backends[platform].connection(extractAndSortConnectionParameters(conn))
 }
 
 type connParams struct {

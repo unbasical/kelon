@@ -28,8 +28,7 @@ import (
 
 // OPA represents an instance of the policy engine.
 type OPA struct {
-	configBytes []byte
-	manager     *plugins.Manager
+	manager *plugins.Manager
 }
 
 type loadResult struct {
@@ -37,29 +36,13 @@ type loadResult struct {
 	Bundles map[string]*bundle.Bundle
 }
 
-// ConfigOPA sets the configuration file to use on the OPA instance.
-func ConfigOPA(conf any) func(opa *OPA) error {
-	return func(opa *OPA) error {
-		configBytes, err := yaml.Marshal(conf)
-		if err != nil {
-			return err
-		}
-		opa.configBytes = configBytes
-		return nil
+// NewOPA creates a policy engine for a single configuration revision.
+func NewOPA(ctx context.Context, regosPath string, conf any) (*OPA, error) {
+	configBytes, err := yaml.Marshal(conf)
+	if err != nil {
+		return nil, err
 	}
-}
-
-// Returns a new OPA instance.
-func NewOPA(ctx context.Context, regosPath string, opts ...func(*OPA) error) (*OPA, error) {
 	opa := &OPA{}
-
-	// Configure OPA
-	for _, opt := range opts {
-		if err := opt(opa); err != nil {
-			return nil, err
-		}
-	}
-
 	// Init store
 	store := inmem.New()
 
@@ -68,7 +51,7 @@ func NewOPA(ctx context.Context, regosPath string, opts ...func(*OPA) error) (*O
 		return nil, errors.Wrap(err, "NewOPA: Unable to create uuid4")
 	}
 
-	opa.manager, err = plugins.New(opa.configBytes, id, store)
+	opa.manager, err = plugins.New(configBytes, id, store)
 	if err != nil {
 		return nil, errors.Wrap(err, "NewOPA: Error while creating manager plugin")
 	}
@@ -115,6 +98,7 @@ func (opa *OPA) LoadRegosFromPath(ctx context.Context, regosPath string) error {
 	}
 	if len(loaded.Documents) > 0 {
 		if err := store.Write(ctx, txn, storage.AddOp, storage.MustParsePath(regosPath), loaded.Documents); err != nil {
+			store.Abort(ctx, txn)
 			return errors.Wrap(err, "NewOPA: Error while writing document")
 		}
 	}

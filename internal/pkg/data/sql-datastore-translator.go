@@ -286,7 +286,7 @@ func (t *sqlTranslator) walkEntity(e data.Entity) error {
 	if schemaError != nil {
 		return schemaError
 	}
-	if schema == "public" && t.platform == "postgres" {
+	if schema != "" && schema == backends[t.platform].defaultSchema {
 		// Special handle when datastore is postgres and schema is public
 		t.entities.Push(entity.Name)
 	} else {
@@ -298,7 +298,7 @@ func (t *sqlTranslator) walkEntity(e data.Entity) error {
 
 func (t *sqlTranslator) walkConstant(c data.Constant) error {
 	t.values = append(t.values, c.String())
-	return util.AppendToTop(&t.operands, getPreparePlaceholderForPlatform(t.platform, len(t.values)))
+	return util.AppendToTop(&t.operands, backends[t.platform].placeholder(len(t.values)))
 }
 
 func (t *sqlTranslator) findSchemaForEntity(search string) (string, *configs.Entity, error) {

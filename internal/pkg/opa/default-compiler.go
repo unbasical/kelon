@@ -11,13 +11,13 @@ import (
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 	"github.com/unbasical/kelon/configs"
-	requestInt "github.com/unbasical/kelon/internal/pkg/request"
 	"github.com/unbasical/kelon/pkg/constants"
 	"github.com/unbasical/kelon/pkg/constants/logging"
 	internalErrors "github.com/unbasical/kelon/pkg/errors"
 	"github.com/unbasical/kelon/pkg/opa"
 	"github.com/unbasical/kelon/pkg/request"
-	"github.com/unbasical/kelon/pkg/watcher"
+	"maps"
+	"time"
 )
 
 type policyCompiler struct {
@@ -35,7 +35,7 @@ func NewPolicyCompiler() opa.PolicyCompiler {
 	}
 }
 
-// GetEngine - see GetEngine from opa.PolicyCompiler
+// GetEngine - see opa.EngineProvider
 func (compiler *policyCompiler) GetEngine() *plugins.Manager {
 	return compiler.engine.manager
 }
@@ -57,15 +57,6 @@ func (compiler *policyCompiler) Configure(appConf *configs.AppConfig, compConf *
 		return errors.Wrap(err, "PolicyCompiler: Error while starting OPA.")
 	}
 
-	// Register watcher for rego changes
-	(*compConf.ConfigWatcher).Watch(func(changeType watcher.ChangeType, _ *configs.ExternalConfig, _ error) {
-		if changeType == watcher.ChangeRego {
-			if err := engine.LoadRegosFromPath(context.Background(), *compConf.RegoDir); err != nil {
-				logging.LogForComponent("policyCompiler").Error("Unable to reload regos on file change due to: ", err)
-			}
-		}
-	})
-
 	// Assign variables
 	compiler.engine = engine
 	compiler.appConfig = appConf
@@ -86,6 +77,29 @@ func (compiler *policyCompiler) Execute(ctx context.Context, requestBody map[str
 		return nil, errors.Errorf("PolicyCompiler was not configured! Please call Configure(). ")
 	}
 
+	start := time.Now()
+	decision, err := compiler.evaluate(ctx, requestBody)
+	labels := map[string]string{constants.LabelPolicyDecision: "error"}
+	if decision != nil {
+		labels[constants.LabelRegoPackage] = decision.Package
+		if err == nil {
+			if decision.Allow {
+				labels[constants.LabelPolicyDecision] = "allow"
+			} else {
+				labels[constants.LabelPolicyDecision] = "deny"
+				reason := "Unauthorized"
+				if !decision.Verify {
+					reason = "Unauthenticated"
+				}
+				labels[constants.LabelPolicyDecisionReason] = reason
+			}
+		}
+	}
+	compiler.appConfig.MetricsProvider.UpdateHistogramMetric(ctx, constants.InstrumentDecisionDuration, time.Since(start).Milliseconds(), labels)
+	return decision, err
+}
+
+func (compiler *policyCompiler) evaluate(ctx context.Context, requestBody map[string]any) (*opa.Decision, error) {
 	// Extract input
 	for rootKey := range requestBody {
 		if rootKey != "input" {
@@ -104,12 +118,6 @@ func (compiler *policyCompiler) Execute(ctx context.Context, requestBody map[str
 	}
 	logging.LogForComponent("policyCompiler").Debugf("Received input: %+v", input)
 
-	// Process path
-	output, err := compiler.processPath(input)
-	if err != nil {
-		return nil, err
-	}
-
 	path, err := extractURLFromRequestBody(input)
 	if err != nil {
 		return nil, err
@@ -120,6 +128,14 @@ func (compiler *policyCompiler) Execute(ctx context.Context, requestBody map[str
 		return nil, err
 	}
 
+	output, err := (*compiler.config.PathProcessor).Process(&request.Input{Method: method, URL: path})
+	if err != nil {
+		return nil, err
+	}
+	input = maps.Clone(input)
+	input["method"] = method
+	input["queries"] = output.Queries
+	input["path"] = output.Path
 	// Authentication
 	verify, err := compiler.authenticate(ctx, input, output)
 	if err != nil || !verify {
@@ -160,27 +176,6 @@ func anyQuerySucceeded(queries *rego.PartialQueries) bool {
 	return false
 }
 
-func (compiler *policyCompiler) processPath(input map[string]any) (*request.PathProcessorOutput, error) {
-	inputURL, err := extractURLFromRequestBody(input)
-	if err != nil {
-		return nil, err
-	}
-	method, err := extractMethodFromRequestBody(input)
-	if err != nil {
-		return nil, err
-	}
-
-	output, err := (*compiler.config.PathProcessor).Process(&requestInt.URLProcessorInput{
-		Method: method,
-		URL:    inputURL,
-	})
-	if err != nil {
-		return nil, err
-	}
-	logging.LogForComponent("policyCompiler").Debugf("Mapped request [%s] to: Datastores [%+v] Package: [%s]", inputURL, output.Datastores, output.Package)
-	return output, nil
-}
-
 func (compiler *policyCompiler) evalFunction(ctx context.Context, function string, input map[string]any, output *request.PathProcessorOutput) (bool, error) {
 	// Compile mapped path
 	queries, err := compiler.opaCompile(ctx, input, function, output)
@@ -204,12 +199,12 @@ func (compiler *policyCompiler) evalFunction(ctx context.Context, function strin
 func (compiler *policyCompiler) opaCompile(ctx context.Context, input map[string]any, function string, output *request.PathProcessorOutput) (*rego.PartialQueries, error) {
 	// Extract parameters for partial evaluation
 	opts := compiler.extractOpaOpts(output)
-	extractedInput := extractOpaInput(output, input)
+
 	query := fmt.Sprintf("data.%s.%s == true", output.Package, function)
 	logging.LogForComponent("policyCompiler").Debugf("Sending query=%s", query)
 
 	// Compile clientRequest and return answer
-	queries, err := compiler.engine.PartialEvaluate(ctx, extractedInput, query, opts...)
+	queries, err := compiler.engine.PartialEvaluate(ctx, input, query, opts...)
 	if err == nil {
 		if log.IsLevelEnabled(log.DebugLevel) {
 			for _, q := range queries.Queries {
@@ -269,20 +264,6 @@ func (compiler *policyCompiler) extractOpaOpts(output *request.PathProcessorOutp
 	}
 }
 
-func extractOpaInput(output *request.PathProcessorOutput, input map[string]any) map[string]any {
-	extracted := map[string]any{
-		"queries": output.Queries,
-	}
-	// Append custom fields to received body
-	for key, value := range input {
-		extracted[key] = value
-	}
-
-	// Add parsed extracted without query params
-	extracted["path"] = output.Path
-	return extracted
-}
-
 func initDependencies(compConf *opa.PolicyCompilerConfig, appConf *configs.AppConfig) error {
 	// Configure PathProcessor
 	if compConf.PathProcessor == nil {
@@ -302,7 +283,7 @@ func initDependencies(compConf *opa.PolicyCompilerConfig, appConf *configs.AppCo
 
 func startOPA(conf any, regosPath string) (*OPA, error) {
 	ctx := context.Background()
-	engine, err := NewOPA(ctx, regosPath, ConfigOPA(conf))
+	engine, err := NewOPA(ctx, regosPath, conf)
 	if err != nil {
 		return nil, errors.Wrap(err, "Failed to initialize OPA!")
 	}

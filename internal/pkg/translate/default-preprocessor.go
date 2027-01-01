@@ -2,12 +2,14 @@ package translate
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/pkg/errors"
 	"github.com/unbasical/kelon/pkg/constants/logging"
+	internalErrors "github.com/unbasical/kelon/pkg/errors"
 )
 
 type preprocessedQuery struct {
@@ -113,6 +115,9 @@ func (processor *astPreprocessor) transformRefs(value any) (any, error) {
 			return nil, errors.Errorf("Invalid reference: expected [data.%s.<table>] but found reference [%s] ", processor.expectedDatastore, node.String())
 		}
 
+		if len(node) < 4 {
+			return nil, internalErrors.InvalidRequestTranslation{Causes: []string{fmt.Sprintf("Incomplete datastore reference: %s", node)}}
+		}
 		rowID := node[3].Value
 
 		// Refs must be of the form data.<datastore>.<table>[<iterator>].<column>.

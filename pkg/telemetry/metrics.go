@@ -152,42 +152,6 @@ func (m *metrics) UpdateHistogramMetric(ctx context.Context, instrument constant
 	histogram.Record(ctx, val, metric.WithAttributes(attr...))
 }
 
-// UpdateGaugeMetric - see telemetry.MetricsProvider
-func (m *metrics) UpdateGaugeMetric(ctx context.Context, instrument constants.MetricInstrument, value any, labels map[string]string) {
-	gauge, ok := m.instruments[instrument].(metric.Int64UpDownCounter)
-	if !ok {
-		logging.LogForComponent("metrics").Errorf(ErrorInstrumentNotFound, instrument.String())
-		return
-	}
-
-	val, ok := value.(int64)
-	if !ok {
-		logging.LogForComponent("metrics").Errorf(ErrorValueNotCastable, int64(0), value)
-	}
-
-	attr := labelsToAttributes(labels)
-
-	gauge.Add(ctx, val, metric.WithAttributes(attr...))
-}
-
-// UpdateCounterMetric - see telemetry.MetricsProvider
-func (m *metrics) UpdateCounterMetric(ctx context.Context, instrument constants.MetricInstrument, value any, labels map[string]string) {
-	counter, ok := m.instruments[instrument].(metric.Int64Counter)
-	if !ok {
-		logging.LogForComponent("metrics").Errorf(ErrorInstrumentNotFound, instrument.String())
-		return
-	}
-
-	val, ok := value.(int64)
-	if !ok {
-		logging.LogForComponent("metrics").Errorf(ErrorValueNotCastable, int64(0), value)
-	}
-
-	attr := labelsToAttributes(labels)
-
-	counter.Add(ctx, val, metric.WithAttributes(attr...))
-}
-
 // Shutdown - see telemetry.MetricsProvider
 func (m *metrics) Shutdown(ctx context.Context) {
 	_ = m.provider.Shutdown(ctx)

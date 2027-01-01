@@ -94,7 +94,7 @@ func runPolicyCompilerTest(t *testing.T, name string, config *testConfiguration)
 		name:                 name,
 		t:                    t,
 		policyCompiler:       opa2.NewPolicyCompiler(),
-		configWatcher:        watcherInt.NewFileWatcher(configLoader, config.policiesPath),
+		configWatcher:        watcherInt.NewSimple(configLoader),
 		pathPrefix:           config.pathPrefix,
 		policiesPath:         config.policiesPath,
 		callOpsPath:          config.callOpsPath,
@@ -193,9 +193,9 @@ func (p *PolicyCompilerTestEnvironment) makeServerConfig(parser request.PathProc
 	serverConf := api.ClientProxyConfig{
 		Compiler: &p.policyCompiler,
 		PolicyCompilerConfig: opa.PolicyCompilerConfig{
-			Prefix:        new(p.pathPrefix),
-			RegoDir:       new(p.policiesPath),
-			ConfigWatcher: &p.configWatcher,
+			Prefix:  new(p.pathPrefix),
+			RegoDir: new(p.policiesPath),
+
 			PathProcessor: &parser,
 			PathProcessorConfig: request.PathProcessorConfig{
 				PathMapper: &mapper,

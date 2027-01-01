@@ -88,5 +88,15 @@ func newConfiguredMapper(t *testing.T, prefix string, mappings ...*configs.APIMa
 
 func mapRequest(t *testing.T, mapper *pathMapper, method, path string) (*request.MapperOutput, error) {
 	t.Helper()
-	return mapper.Map(&pathMapperInput{Method: method, URL: &url.URL{Path: path}})
+	return mapper.Map(&request.Input{Method: method, URL: &url.URL{Path: path}})
+}
+
+func TestRequiredQueries(t *testing.T) {
+	mapper := newConfiguredMapper(t, "", &configs.APIMapping{Path: "/example$", Methods: []string{"GET"}, Queries: []string{"filter", "id"}})
+	for query, want := range map[string]bool{"filter=x&id=1": true, "id=1&filter=x": true, "id=1": false, "": false} {
+		_, err := mapper.Map(&request.Input{Method: "GET", URL: &url.URL{Path: "/example", RawQuery: query}})
+		if (err == nil) != want {
+			t.Errorf("query %q: %v", query, err)
+		}
+	}
 }

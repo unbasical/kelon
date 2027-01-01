@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"sync"
 	"time"
 
 	extauthz "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
@@ -30,11 +29,10 @@ type Config struct {
 }
 
 type envoyExtAuthzGrpcServer struct {
-	cfg                 Config
-	appConf             *configs.AppConfig
-	server              *grpc.Server
-	compiler            *opa.PolicyCompiler
-	preparedQueryDoOnce *sync.Once
+	cfg      Config
+	appConf  *configs.AppConfig
+	server   *grpc.Server
+	compiler *opa.PolicyCompiler
 }
 
 type envoyProxy struct {
@@ -58,11 +56,10 @@ func NewEnvoyProxy(config Config) api.ClientProxy {
 		appConf:    nil,
 		config:     nil,
 		envoy: &envoyExtAuthzGrpcServer{
-			cfg:                 config,
-			appConf:             nil,
-			server:              nil,
-			compiler:            nil,
-			preparedQueryDoOnce: nil,
+			cfg:      config,
+			appConf:  nil,
+			server:   nil,
+			compiler: nil,
 		},
 	}
 }
@@ -111,7 +108,12 @@ func (proxy *envoyProxy) Start() error {
 	}
 
 	logging.LogForComponent("envoyProxy").Infof("Starting envoy grpc-server at: http://0.0.0.0:%d", proxy.envoy.cfg.Port)
-	return proxy.envoy.Start(context.Background())
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", proxy.envoy.cfg.Port))
+	if err != nil {
+		return err
+	}
+	go proxy.envoy.listen(listener)
+	return nil
 }
 
 // Stop - see api.ClientProxy
@@ -124,32 +126,18 @@ func (proxy *envoyProxy) Stop(deadline time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 
-	proxy.envoy.Stop(ctx)
-	return nil
-}
-
-// Start the underlying grpc-server
-func (p *envoyExtAuthzGrpcServer) Start(_ context.Context) error {
-	go p.listen()
-	return nil
-}
-
-// Stop the underlying grpc-server
-func (p *envoyExtAuthzGrpcServer) Stop(_ context.Context) {
-	p.server.Stop()
-}
-
-// Reconfigure the underlying grpc-server (Unused! Just to conform with the interface)
-func (p *envoyExtAuthzGrpcServer) Reconfigure(_ context.Context, _ any) {
-}
-
-func (p *envoyExtAuthzGrpcServer) listen() {
-	// The listener is closed automatically by Serve when it returns.
-	l, err := net.Listen("tcp", fmt.Sprintf(":%d", p.cfg.Port))
-	if err != nil {
-		logging.LogForComponent("envoyExtAuthzGrpcServer").WithError(err).Fatal("Unable to create listener.")
+	done := make(chan struct{})
+	go func() { proxy.envoy.server.GracefulStop(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		proxy.envoy.server.Stop()
+		return ctx.Err()
 	}
+}
 
+func (p *envoyExtAuthzGrpcServer) listen(l net.Listener) {
 	log.WithFields(log.Fields{
 		"port":                 p.cfg.Port,
 		"dry-run":              p.cfg.DryRun,
@@ -169,6 +157,9 @@ func (p *envoyExtAuthzGrpcServer) Check(ctx context.Context, req *extauthz.Check
 	// Rebuild http request
 	r := req.GetAttributes().GetRequest().GetHttp()
 	path := r.GetPath()
+	if r == nil {
+		return nil, errors.New("missing HTTP request")
+	}
 	if r.Query != "" {
 		path = fmt.Sprintf("%s?%s", path, r.GetQuery())
 	}

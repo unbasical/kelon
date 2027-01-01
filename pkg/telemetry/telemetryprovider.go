@@ -23,10 +23,6 @@ type MetricsProvider interface {
 	GetGrpcInstrumentationHandler() stats.Handler
 	// UpdateHistogramMetric write a value with labels to a histogram
 	UpdateHistogramMetric(ctx context.Context, metric constants.MetricInstrument, value any, labels map[string]string)
-	// UpdateGaugeMetric write a value with labels to a gauge
-	UpdateGaugeMetric(ctx context.Context, metric constants.MetricInstrument, value any, labels map[string]string)
-	// UpdateCounterMetric Increment a counter by a value
-	UpdateCounterMetric(ctx context.Context, metric constants.MetricInstrument, value any, labels map[string]string)
 	// Shutdown Gracefully shutdown
 	Shutdown(ctx context.Context)
 }
@@ -39,8 +35,6 @@ type TraceProvider interface {
 	WrapHTTPHandler(ctx context.Context, handler http.Handler, spanName string) http.Handler
 	// GetGrpcInstrumentationHandler returns the instrumentation handler for a gRPC server
 	GetGrpcInstrumentationHandler() stats.Handler
-	// ExecuteWithRootSpan starts a new root span and executes the function
-	ExecuteWithRootSpan(ctx context.Context, function SpanFunction, spanName string, labels map[string]string, args ...any) (any, error)
 	// ExecuteWithChildSpan starts a new child span and executes the function
 	ExecuteWithChildSpan(ctx context.Context, function SpanFunction, spanName string, labels map[string]string, args ...any) (any, error)
 	// Shutdown Gracefully shutdown

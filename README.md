@@ -51,3 +51,31 @@ Then visit our [official docs](https://docs.kelon.io/).
 ## License
 
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Funbasical%2Fkelon.svg?type=large)](https://app.fossa.com/projects/git%2Bgithub.com%2Funbasical%2Fkelon?ref=badge_large)
+## Replicated operation
+
+Run one immutable revision of config, operands and policies per process. Roll all
+three together. An explicit `--config-watcher-path` now drains and exits on a
+change anywhere below that directory. Use a supervisor and publish a complete
+revision before restart. The default has no watcher.
+
+`/health` checks the HTTP process. `/ready` also requires the configured listeners,
+OPA and every datastore. SQL uses a ping unless datastore metadata specifies
+`readinessQuery`, a read-only query returning one row and one column within one
+second. A successful false result is healthy. Use a representative function call
+to check execution privileges. SIGTERM withdraws readiness, allows four seconds
+for routing updates, then drains HTTP and gRPC together for up to 15 seconds.
+The overall shutdown budget is 24 seconds. Allow 30 seconds with a four-second
+Kubernetes preStop.
+
+Data and policy mutations are disabled by default. Only enable `--local-writes`
+on an isolated standalone instance. Changes are volatile, cannot override bundle
+ownership, and disappear on restart. Never load balance this mode.
+
+Path segments stay strings including leading zeroes. Use `to_number` explicitly
+for numeric MongoDB fields. Policies receive the uppercase method and query keys
+from the URL. A datastore failure takes precedence over an allow from another
+store. Validation emits each participating store's query in alias order.
+
+Go integrations should pass `*request.Input` to path mappers and processors,
+use `opa.EngineProvider` for management, and remove config observers and unused
+gauge, counter and root-span calls from custom adapters.

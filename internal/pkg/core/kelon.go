@@ -3,10 +3,11 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
-	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,7 +27,6 @@ import (
 	"github.com/unbasical/kelon/pkg/request"
 	"github.com/unbasical/kelon/pkg/telemetry"
 	"github.com/unbasical/kelon/pkg/translate"
-	"github.com/unbasical/kelon/pkg/watcher"
 )
 
 type KelonConfiguration struct {
@@ -59,6 +59,7 @@ type KelonConfiguration struct {
 	OtlpServiceName          *string
 
 	// Configs for validate mode
+	LocalWrites         bool
 	Validate            bool
 	InputBody           *string
 	QueryOutputFilename *string
@@ -71,7 +72,9 @@ type Kelon struct {
 	dsLoggingWriter io.Writer
 	proxy           api.ClientProxy
 	envoyProxy      api.ClientProxy
-	configWatcher   watcher.ConfigWatcher
+	ready           atomic.Bool
+	resources       []data.Managed
+	stopEngine      func(context.Context)
 	metricsProvider telemetry.MetricsProvider
 	traceProvider   telemetry.TraceProvider
 }
@@ -101,52 +104,66 @@ func (k *Kelon) Start() {
 		FilePath: *k.config.ConfigPath,
 	}
 
-	// Start app after config is present
-	k.makeConfigWatcher(configLoader, k.config.ConfigWatcherPath)
-	k.configWatcher.Watch(k.onConfigLoaded)
-	k.stopOnSIGTERM()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if path := k.config.ConfigWatcherPath; path != nil && *path != "" {
+		watch, err := watcherInt.OnChange(ctx, *path, cancel)
+		if err != nil {
+			k.logger.Fatal(err)
+		}
+		defer func() { _ = watch.Close() }()
+	}
+	loadedConf, err := configLoader.Load()
+	if err != nil {
+		k.logger.Fatal(err)
+	}
+	k.serve(loadedConf)
+	// Keep default signal handling during potentially long database retries.
+	// Only a fully initialized process can receive traffic and needs draining.
+	signals, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2)
+	defer stop()
+	k.ready.Store(signals.Err() == nil)
+	<-signals.Done()
+	k.shutdown()
 }
 
-func (k *Kelon) onConfigLoaded(change watcher.ChangeType, loadedConf *configs.ExternalConfig, err error) {
-	if err != nil {
-		k.logger.Fatalln("Unable to parse configuration: ", err.Error())
-	}
-
+func (k *Kelon) serve(loadedConf *configs.ExternalConfig) {
 	ctx := context.Background()
+	// Configure application
+	var (
+		config     = new(configs.AppConfig)
+		compiler   = opaInt.NewPolicyCompiler()
+		parser     = requestInt.NewURLProcessor()
+		mapper     = requestInt.NewPathMapper()
+		translator = translateInt.NewAstTranslator()
+	)
 
-	if change == watcher.ChangeAll {
-		// Configure application
-		var (
-			config     = new(configs.AppConfig)
-			compiler   = opaInt.NewPolicyCompiler()
-			parser     = requestInt.NewURLProcessor()
-			mapper     = requestInt.NewPathMapper()
-			translator = translateInt.NewAstTranslator()
-		)
+	// Build config
+	config.Global = loadedConf.Global
+	config.APIMappings = loadedConf.APIMappings
+	config.DatastoreSchemas = loadedConf.DatastoreSchemas
+	config.Datastores = loadedConf.Datastores
+	config.OPA = loadedConf.OPA
+	config.MetricsProvider = k.makeTelemetryMetricsProvider(ctx)
+	k.metricsProvider = config.MetricsProvider // Stopped gracefully later on
+	config.TraceProvider = k.makeTelemetryTraceProvider(ctx)
+	k.traceProvider = config.TraceProvider // Stopped gracefully later on
 
-		// Build config
-		config.Global = loadedConf.Global
-		config.APIMappings = loadedConf.APIMappings
-		config.DatastoreSchemas = loadedConf.DatastoreSchemas
-		config.Datastores = loadedConf.Datastores
-		config.OPA = loadedConf.OPA
-		config.MetricsProvider = k.makeTelemetryMetricsProvider(ctx)
-		k.metricsProvider = config.MetricsProvider // Stopped gracefully later on
-		config.TraceProvider = k.makeTelemetryTraceProvider(ctx)
-		k.traceProvider = config.TraceProvider // Stopped gracefully later on
+	serverConf := k.makeServerConfig(compiler, parser, mapper, translator, loadedConf)
 
-		serverConf := k.makeServerConfig(compiler, parser, mapper, translator, loadedConf)
+	// load call operands for the datastore translator
+	k.loadCallOperands(config)
 
-		// load call operands for the datastore translator
-		k.loadCallOperands(config)
+	// Start rest proxy
+	k.resources = data.Resources(serverConf.Datastores)
+	serverConf.Ready = k.checkReady
+	serverConf.LocalWrites = k.config.LocalWrites
+	k.startNewRestProxy(ctx, config, &serverConf)
+	k.stopEngine = compiler.(opa.EngineProvider).GetEngine().Stop
 
-		// Start rest proxy
-		k.startNewRestProxy(ctx, config, &serverConf)
-
-		// Start envoyProxy proxy in addition to rest proxy as soon as a port was specified!
-		if k.config.EnvoyPort != nil && *k.config.EnvoyPort != 0 {
-			k.startNewEnvoyProxy(ctx, config, &serverConf)
-		}
+	// Start envoyProxy proxy in addition to rest proxy as soon as a port was specified!
+	if k.config.EnvoyPort != nil && *k.config.EnvoyPort != 0 {
+		k.startNewEnvoyProxy(ctx, config, &serverConf)
 	}
 }
 
@@ -180,18 +197,6 @@ func (k *Kelon) makeTelemetryTraceProvider(ctx context.Context) telemetry.TraceP
 		return provider
 	}
 	return telemetry.NewNoopTraceProvider()
-}
-
-func (k *Kelon) makeConfigWatcher(configLoader configs.FileConfigLoader, configWatcherPath *string) {
-	if k.config.RegoDir == nil || *k.config.RegoDir == "" {
-		k.configWatcher = watcherInt.NewSimple(configLoader)
-	} else {
-		// Set configWatcherPath to rego path by default
-		if configWatcherPath == nil || *configWatcherPath == "" {
-			configWatcherPath = k.config.RegoDir
-		}
-		k.configWatcher = watcherInt.NewFileWatcher(configLoader, *configWatcherPath)
-	}
 }
 
 func (k *Kelon) loadCallOperands(appConfig *configs.AppConfig) {
@@ -240,10 +245,10 @@ func (k *Kelon) makeServerConfig(compiler opa.PolicyCompiler, parser request.Pat
 	serverConf := api.ClientProxyConfig{
 		Compiler: &compiler,
 		PolicyCompilerConfig: opa.PolicyCompilerConfig{
-			Prefix:        k.config.PathPrefix,
-			RegoDir:       k.config.RegoDir,
-			OPAConfig:     loadedConf.OPA,
-			ConfigWatcher: &k.configWatcher,
+			Prefix:    k.config.PathPrefix,
+			RegoDir:   k.config.RegoDir,
+			OPAConfig: loadedConf.OPA,
+
 			PathProcessor: &parser,
 			PathProcessorConfig: request.PathProcessorConfig{
 				PathMapper: &mapper,
@@ -268,37 +273,66 @@ func parseBodyFromString(input string) (map[string]any, error) {
 	return raw, err
 }
 
-func (k *Kelon) stopOnSIGTERM() {
-	interruptChan := make(chan os.Signal, 1)
-	signal.Notify(interruptChan, os.Interrupt, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2)
-
-	// Block until we receive our signal.
-	<-interruptChan
-
-	k.logger.Infoln("Caught SIGTERM...")
-
-	// Stop metrics provider
-	// This is done blocking to ensure all metrics are sent!
-	k.metricsProvider.Shutdown(context.Background())
-
-	// Stop trace provider
-	// This is done blocking to ensure all traces are sent!
-	k.traceProvider.Shutdown(context.Background())
-
-	// Stop envoyProxy proxy if started
-	if k.envoyProxy != nil {
-		if err := k.envoyProxy.Stop(time.Second * 10); err != nil {
-			k.logger.Warnln(err.Error())
+func (k *Kelon) checkReady(ctx context.Context) error {
+	if !k.ready.Load() {
+		return errors.New("starting or draining")
+	}
+	for _, resource := range k.resources {
+		if err := resource.Ready(ctx); err != nil {
+			return err
 		}
 	}
+	if !k.ready.Load() {
+		return errors.New("draining")
+	}
+	return ctx.Err()
+}
 
-	// Stop rest proxy if started
-	if k.proxy != nil {
-		if err := k.proxy.Stop(time.Second * 10); err != nil {
-			k.logger.Warnln(err.Error())
+// The pod allows 30s including its 4s preStop. Leave 2s of margin.
+func (k *Kelon) shutdown() {
+	k.ready.Store(false)
+	ctx, cancel := context.WithTimeout(context.Background(), 24*time.Second)
+	defer cancel()
+	// Keep accepting requests during endpoint propagation, including outside Kubernetes.
+	time.Sleep(4 * time.Second)
+	k.drain(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		k.stopEngine(ctx)
+		for _, resource := range k.resources {
+			if err := resource.Close(ctx); err != nil {
+				k.logger.Warn(err)
+			}
+		}
+		k.metricsProvider.Shutdown(ctx)
+		k.traceProvider.Shutdown(ctx)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		k.logger.Warn("shutdown deadline reached")
+	}
+}
+
+func (k *Kelon) drain(ctx context.Context) {
+	stopped := make(chan error, 2)
+	count := 0
+	for _, proxy := range []api.ClientProxy{k.proxy, k.envoyProxy} {
+		if proxy != nil {
+			count++
+			go func() { stopped <- proxy.Stop(15 * time.Second) }()
 		}
 	}
-	// Give components enough time for graceful shutdown
-	// This terminates earlier, because rest-proxy prints FATAL if http-server is closed
-	time.Sleep(5 * time.Second)
+	for range count {
+		select {
+		case err := <-stopped:
+			if err != nil {
+				k.logger.Warn(err)
+			}
+		case <-ctx.Done():
+			k.logger.Warn("drain timed out")
+			return
+		}
+	}
 }
