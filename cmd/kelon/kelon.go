@@ -22,7 +22,8 @@ var (
 
 	// Config paths
 	configurationPath = app.Flag("config", "Path to the configuration yaml.").Short('k').Default("./kelon.yml").Envar("KELON_CONF").ExistingFile()
-	configWatcherPath = app.Flag("config-watcher-path", "Path where the config watcher should listen for changes.").Envar("CONFIG_WATCHER_PATH").ExistingDir()
+	localWrites       = app.Flag("local-writes", "Allow volatile REST mutations in standalone mode only.").Bool()
+	configWatcherPath = app.Flag("config-watcher-path", "Drain and exit on file changes here. Requires a process supervisor.").Envar("CONFIG_WATCHER_PATH").ExistingDir()
 	regoDir           = app.Flag("rego-dir", "Dir containing .rego files which will be loaded into OPA.").Short('r').Envar("REGO_DIR").ExistingDir()
 	operandDir        = app.Flag("call-operand-dir", "Dir containing .yaml files which contain the call operand configuration for the datastores").Short('c').Envar("CALL_OPERANDS_DIR").ExistingDir()
 
@@ -94,6 +95,7 @@ func main() {
 		OtlpTraceExportProtocol:  otlpTraceExportProtocol,
 		OtlpTraceExportEndpoint:  otlpTraceExportEndpoint,
 		Validate:                 false,
+		LocalWrites:              *localWrites,
 		InputBody:                inputBody,
 		QueryOutputFilename:      queryOutputFilename,
 	}

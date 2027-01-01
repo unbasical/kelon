@@ -11,7 +11,6 @@ import (
 	"github.com/unbasical/kelon/configs"
 	"github.com/unbasical/kelon/pkg/request"
 	"github.com/unbasical/kelon/pkg/translate"
-	"github.com/unbasical/kelon/pkg/watcher"
 )
 
 // PolicyCompilerConfig contains all configuration needed by a single opa.PolicyCompiler to run.
@@ -25,7 +24,7 @@ type PolicyCompilerConfig struct {
 	OPAConfig     any
 	PathProcessor *request.PathProcessor
 	Translator    *translate.AstTranslator
-	ConfigWatcher *watcher.ConfigWatcher
+
 	translate.AstTranslatorConfig
 	request.PathProcessorConfig
 	AccessDecisionLogLevel string
@@ -56,9 +55,9 @@ type PolicyCompiler interface {
 	// If any sub-component or the PolicyCompiler itself fails during this process, the encountered error will be returned (otherwise nil).
 	Configure(appConfig *configs.AppConfig, compConfig *PolicyCompilerConfig) error
 
-	// GetEngine returns the underlying open policy agent which is running inside the PolicyCompiler.
-	GetEngine() *plugins.Manager
-
 	// Execute partially evaluates the Rego query and transpiles the unknowns to database queries and executes them.
 	Execute(ctx context.Context, request map[string]any) (*Decision, error)
 }
+
+// EngineProvider exposes administration and shutdown separately from decision execution.
+type EngineProvider interface{ GetEngine() *plugins.Manager }

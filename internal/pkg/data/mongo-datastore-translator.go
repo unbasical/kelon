@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -334,9 +335,13 @@ func (t *mongoTranslator) walkEntity(e data.Entity) error {
 }
 
 func (t *mongoTranslator) walkConstant(c data.Constant) error {
-	if c.IsNumeric {
+	if c.IsNumeric || c.IsBoolean {
 		return util.AppendToTop(&t.operands, c.String())
 	}
 
-	return util.AppendToTop(&t.operands, fmt.Sprintf("\"%s\"", c.String()))
+	encoded, err := json.Marshal(c.String())
+	if err != nil {
+		return err
+	}
+	return util.AppendToTop(&t.operands, string(encoded))
 }

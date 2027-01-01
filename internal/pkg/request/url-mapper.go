@@ -3,7 +3,7 @@ package request
 import (
 	"fmt"
 	"net/url"
-	"reflect"
+
 	"regexp"
 	"sort"
 	"strings"
@@ -27,11 +27,6 @@ type compiledMapping struct {
 	authentication bool
 	importance     int
 	datastores     []string
-}
-
-type pathMapperInput struct {
-	Method string
-	URL    *url.URL
 }
 
 // NewPathMapper instantiates a request.PathMapper that handles REST-like paths.
@@ -60,31 +55,19 @@ func (mapper *pathMapper) Configure(appConf *configs.AppConfig) error {
 	return nil
 }
 
-func (mapper *pathMapper) Map(input any) (*request.MapperOutput, error) {
+func (mapper *pathMapper) Map(input *request.Input) (*request.MapperOutput, error) {
 	if !mapper.configured {
 		return nil, errors.Errorf("PathMapper was not configured! Please call Configure(). ")
 	}
 
-	// Check type and handle request
-	switch in := input.(type) {
-	case *pathMapperInput:
-		if in.URL == nil {
-			return nil, errors.Errorf("PathMapper: Argument URL mustn't be nil! ")
-		}
-		if in.Method == "" {
-			return nil, errors.Errorf("PathMapper: Argument Method mustn't be empty! ")
-		}
-		return mapper.handleInput(in)
-	default:
-		return nil, errors.Errorf("pathMapper: Input of Process() was not of type *request.pathMapperInput! Type was: %s", reflect.TypeOf(input).String())
+	if input == nil || input.URL == nil || input.Method == "" {
+		return nil, errors.New("method and URL required")
 	}
-}
-
-func (mapper *pathMapper) handleInput(input *pathMapperInput) (*request.MapperOutput, error) {
 	var matches []*compiledMapping
 	requestString := fmt.Sprintf("%s-%s", input.Method, input.URL.Path)
+	query := input.URL.Query()
 	for _, mapping := range mapper.mappings {
-		if mapping.matcher.MatchString(requestString) {
+		if mapping.matcher.MatchString(requestString) && hasQueries(query, mapping.mapping.Queries) {
 			matches = append(matches, mapping)
 		}
 	}
@@ -144,7 +127,7 @@ func (mapper *pathMapper) generateMappings() error {
 // defaultMethods are the methods a mapping matches when it lists none.
 var defaultMethods = []string{"GET", "POST", "PUT", "DELETE", "PATCH"}
 
-// compileMappingRegex compiles the regex used for the API Mapping based on the config, including Method and Query limitations.
+// compileMappingRegex compiles the regex used for the API Mapping based on the config, including the method. Required query keys are checked separately.
 // The request string it is matched against is "<METHOD>-<path>", so the method is anchored at the start and compared
 // as a whole word: a mapping for POST must not match GET.
 func compileMappingRegex(pathPrefix string, mapping *configs.APIMapping) (*regexp.Regexp, error) {
@@ -158,15 +141,19 @@ func compileMappingRegex(pathPrefix string, mapping *configs.APIMapping) (*regex
 	}
 	endpointsRegex := fmt.Sprintf("^(?:%s)", strings.Join(quoted, "|"))
 
-	queriesRegex := ""
-	if len(mapping.Queries) > 0 {
-		queriesRegex = fmt.Sprintf("?%s=.*?", strings.Join(mapping.Queries, "=.*?"))
-	}
-
-	regex, err := regexp.Compile(fmt.Sprintf("%s-%s%s%s", endpointsRegex, pathPrefix, mapping.Path, queriesRegex))
+	regex, err := regexp.Compile(fmt.Sprintf("%s-%s%s", endpointsRegex, pathPrefix, mapping.Path))
 	if err != nil {
 		return nil, errors.Wrap(err, "PathMapper: Error during parsing config")
 	}
 
 	return regex, nil
+}
+
+func hasQueries(values url.Values, keys []string) bool {
+	for _, key := range keys {
+		if !values.Has(key) {
+			return false
+		}
+	}
+	return true
 }

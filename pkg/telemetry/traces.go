@@ -18,7 +18,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.17.0"
-	"go.opentelemetry.io/otel/trace"
+
 	"google.golang.org/grpc/stats"
 )
 
@@ -70,26 +70,6 @@ func (t *traces) WrapHTTPHandler(_ context.Context, handler http.Handler, spanNa
 // GetGrpcInstrumentationHandler - see telemetry.TraceProvider
 func (t *traces) GetGrpcInstrumentationHandler() stats.Handler {
 	return otelgrpc.NewServerHandler()
-}
-
-// ExecuteWithRootSpan - see telemetry.TraceProvider
-func (t *traces) ExecuteWithRootSpan(ctx context.Context, function SpanFunction, spanName string, labels map[string]string, args ...any) (any, error) {
-	tracer := t.provider.Tracer(t.name)
-
-	attr := labelsToAttributes(labels)
-
-	ctx, span := tracer.Start(ctx, spanName, trace.WithNewRoot())
-	defer span.End()
-
-	span.SetAttributes(attr...)
-
-	ret, err := function(ctx, args...)
-	if err != nil {
-		span.SetStatus(codes.Error, err.Error())
-		span.RecordError(err)
-	}
-
-	return ret, err
 }
 
 // ExecuteWithChildSpan - see telemetry.TraceProvider

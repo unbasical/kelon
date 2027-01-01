@@ -11,48 +11,20 @@ import (
 // MakeDatastores instantiates a new datastores instances based on the provided configuration.
 // If loggingMode is enabled, a logging variant will be created
 func MakeDatastores(config *configs.ExternalConfig, dsLoggingWriter io.Writer, loggingMode bool) map[string]*data.Datastore {
-	if loggingMode {
-		return makeLoggingDatastores(config, dsLoggingWriter)
-	}
-	return makeExecutingDatastores(config)
-}
-
-// makeExecutingDatastores instantiates database type specific datastore backends
-func makeExecutingDatastores(config *configs.ExternalConfig) map[string]*data.Datastore {
 	result := make(map[string]*data.Datastore)
-	for dsName, ds := range config.Datastores {
-		switch ds.Type {
-		case data.TypeMysql, data.TypePostgres:
-			newDs := NewDatastore(NewSQLDatastoreTranslator(), NewSQLDatastoreExecutor())
-			logging.LogForComponent("factory").Infof("Init SqlDatastore of type [%s] with alias [%s]", ds.Type, dsName)
-			result[dsName] = &newDs
-		case data.TypeMongo:
-			newDs := NewDatastore(NewMongoDatastoreTranslator(), NewMongoDatastoreExecuter())
-			logging.LogForComponent("factory").Infof("Init MongoDatastore of type [%s] with alias [%s]", ds.Type, dsName)
-			result[dsName] = &newDs
-		default:
-			logging.LogForComponent("factory").Fatalf("Unable to init datastore of type %q! Type is not supported yet!", ds.Type)
+	for alias, conf := range config.Datastores {
+		backend, ok := backends[conf.Type]
+		if !ok {
+			logging.LogForComponent("factory").Fatalf("Unsupported datastore type %q", conf.Type)
 		}
-	}
-	return result
-}
-
-// makeLoggingDatastores instantiates database type specific datastore logging backends
-func makeLoggingDatastores(config *configs.ExternalConfig, dsLoggingWriter io.Writer) map[string]*data.Datastore {
-	result := make(map[string]*data.Datastore)
-	for dsName, ds := range config.Datastores {
-		switch ds.Type {
-		case data.TypeMysql, data.TypePostgres:
-			newDs := NewDatastore(NewSQLDatastoreTranslator(), NewLoggingDatastoreExecutor(dsLoggingWriter))
-			logging.LogForComponent("factory").Infof("Init DryRun SqlDatastore of type [%s] with alias [%s]", ds.Type, dsName)
-			result[dsName] = &newDs
-		case data.TypeMongo:
-			newDs := NewDatastore(NewMongoDatastoreTranslator(), NewLoggingDatastoreExecutor(dsLoggingWriter))
-			logging.LogForComponent("factory").Infof("Init DryRun MongoDatastore of type [%s] with alias [%s]", ds.Type, dsName)
-			result[dsName] = &newDs
-		default:
-			logging.LogForComponent("factory").Fatalf("Unable to init datastore of type %q! Type is not supported yet!", ds.Type)
+		var executor data.DatastoreExecutor
+		if loggingMode {
+			executor = NewLoggingDatastoreExecutor(dsLoggingWriter)
+		} else {
+			executor = backend.executor()
 		}
+		ds := NewDatastore(backend.translator(), executor)
+		result[alias] = &ds
 	}
 	return result
 }

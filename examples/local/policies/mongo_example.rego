@@ -22,7 +22,7 @@ allow if {
 
 	# This query fires against collection -> apps
 	some app, right, user
-	data.mongo.apps[app].id == app_id
+	data.mongo.apps[app].id == to_number(app_id)
 
 	# Nest elements
 	data.mongo.rights[right].right == "OWNER"
@@ -40,7 +40,7 @@ allow if {
 
 	# This query fires against collection -> app
 	some a in data.mongo.apps[_]
-	a.id == app_id
+	a.id == to_number(app_id)
 	a.stars == 5
 }
 

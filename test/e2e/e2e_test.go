@@ -81,6 +81,7 @@ type E2ETestEnvironment struct {
 	callOpsPath  string
 	pathPrefix   string
 	requests     []Request
+	stopped      chan struct{}
 }
 
 func NewTest(ctx context.Context, t *testing.T, name string, config *testConfiguration) *E2ETestEnvironment {
@@ -187,7 +188,9 @@ func (env *E2ETestEnvironment) startKelon() {
 	kelon := core.Kelon{}
 	kelon.Configure(&config)
 
+	env.stopped = make(chan struct{})
 	go func() {
+		defer close(env.stopped)
 		kelon.Start()
 	}()
 }
@@ -196,7 +199,7 @@ func (env *E2ETestEnvironment) waitForKelon() {
 	deadline := time.Now().Add(60 * time.Second)
 	healthy := false
 	for !healthy && time.Now().Before(deadline) {
-		resp, httpErr := http.Get(fmt.Sprintf("http://localhost:%d/health", env.kelonPort))
+		resp, httpErr := http.Get(fmt.Sprintf("http://localhost:%d/ready", env.kelonPort))
 		if httpErr == nil {
 			if resp.StatusCode == http.StatusOK {
 				healthy = true
@@ -225,9 +228,22 @@ func (env *E2ETestEnvironment) waitForKelon() {
 }
 
 func (env *E2ETestEnvironment) stopKelon() {
-	err := syscall.Kill(syscall.Getpid(), syscall.SIGUSR1) // Use signal that is not sent by any other process
+	err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM)
 	if err != nil {
-		env.t.FailNow()
+		env.t.Fatal(err)
+	}
+	assert.Eventually(env.t, func() bool {
+		resp, err := http.Get(fmt.Sprintf("http://localhost:%d/ready", env.kelonPort))
+		if err != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode == http.StatusServiceUnavailable
+	}, 3*time.Second, 50*time.Millisecond)
+	select {
+	case <-env.stopped:
+	case <-time.After(22 * time.Second):
+		env.t.Error("shutdown exceeded the remaining pod budget")
 	}
 }
 

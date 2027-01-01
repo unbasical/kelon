@@ -73,11 +73,11 @@ func (proxy *restProxy) handleV1DataGet(w http.ResponseWriter, r *http.Request) 
 	_, _ = builder.WriteString(body)
 	_, _ = builder.WriteRune('}')
 
-	if trans, err := http.NewRequest("POST", r.URL.String(), strings.NewReader(builder.String())); err == nil {
+	if trans, err := http.NewRequestWithContext(r.Context(), "POST", r.URL.String(), strings.NewReader(builder.String())); err == nil {
 		// Handle request like post
 		proxy.handleV1DataPost(w, trans)
 	} else {
-		logging.LogForComponent("restProxy").Fatal("Unable to map GET request to POST: ", err.Error())
+		writeError(w, http.StatusBadRequest, types.CodeInvalidParameter, err)
 	}
 }
 
@@ -112,7 +112,7 @@ func (proxy *restProxy) handleV1DataPost(w http.ResponseWriter, r *http.Request)
 // Migration from github.com/open-policy-agent/opa/server/server.go
 func (proxy *restProxy) handleV1DataPut(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	// Parse input
 	var value any
@@ -122,7 +122,7 @@ func (proxy *restProxy) handleV1DataPut(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Prepare transaction
-	path, txn, err := proxy.preparePathCheckedTransaction(ctx, r.URL.Path, engine, w)
+	path, txn, err := proxy.preparePathCheckedTransaction(ctx, r, engine, w)
 	if err != nil {
 		return
 	}
@@ -156,10 +156,10 @@ func (proxy *restProxy) handleV1DataPut(w http.ResponseWriter, r *http.Request) 
 // Migration from github.com/open-policy-agent/opa/server/server.go
 func (proxy *restProxy) handleV1DataPatch(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	// Parse Path
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.URL.Path, "/"))
+	path, ok := routePath(r)
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -187,9 +187,8 @@ func (proxy *restProxy) handleV1DataPatch(w http.ResponseWriter, r *http.Request
 
 	// Write patches
 	for _, patch := range patches {
-		// Check path scope before start
-		if err := proxy.checkPathScope(ctx, txn, path); err != nil {
-			proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		if err := proxy.checkPathScope(ctx, txn, patch.path); err != nil {
+			proxy.abortWithBadRequest(ctx, engine, txn, w, err)
 			return
 		}
 
@@ -206,10 +205,10 @@ func (proxy *restProxy) handleV1DataPatch(w http.ResponseWriter, r *http.Request
 // Migration from github.com/open-policy-agent/opa/server/server.go
 func (proxy *restProxy) handleV1DataDelete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	// Prepare transaction
-	path, txn, err := proxy.preparePathCheckedTransaction(ctx, r.URL.Path, engine, w)
+	path, txn, err := proxy.preparePathCheckedTransaction(ctx, r, engine, w)
 	if err != nil {
 		return
 	}
@@ -227,7 +226,7 @@ func (proxy *restProxy) handleV1DataDelete(w http.ResponseWriter, r *http.Reques
 
 	// Commit the transaction
 	if err := engine.Store.Commit(ctx, txn); err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 
@@ -243,10 +242,10 @@ func (proxy *restProxy) handleV1DataDelete(w http.ResponseWriter, r *http.Reques
 // Migration from github.com/open-policy-agent/opa/server/server.go
 func (proxy *restProxy) handleV1PolicyGet(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	// Parse Path
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
+	path, ok := routePath(r)
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -254,7 +253,7 @@ func (proxy *restProxy) handleV1PolicyGet(w http.ResponseWriter, r *http.Request
 
 	txn, err := engine.Store.NewTransaction(ctx)
 	if err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 	defer engine.Store.Abort(ctx, txn)
@@ -262,8 +261,12 @@ func (proxy *restProxy) handleV1PolicyGet(w http.ResponseWriter, r *http.Request
 	id := strings.TrimPrefix(path.String(), "/")
 	logging.LogForComponent("restProxy").Debugf("Listing policies for %s", id)
 	bs, err := engine.Store.GetPolicy(ctx, txn, id)
+	if storage.IsNotFound(err) {
+		writeError(w, http.StatusNotFound, types.CodeResourceNotFound, err)
+		return
+	}
 	if err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 
@@ -282,11 +285,11 @@ func (proxy *restProxy) handleV1PolicyGet(w http.ResponseWriter, r *http.Request
 // Migration from github.com/open-policy-agent/opa/server/server.go
 func (proxy *restProxy) handleV1PolicyGetList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	txn, err := engine.Store.NewTransaction(ctx)
 	if err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 	defer engine.Store.Abort(ctx, txn)
@@ -297,14 +300,14 @@ func (proxy *restProxy) handleV1PolicyGetList(w http.ResponseWriter, r *http.Req
 	// Only return policies from the store, the compiler
 	ids, err := engine.Store.ListPolicies(ctx, txn)
 	if err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 	for _, id := range ids {
 		bs, err := engine.Store.GetPolicy(ctx, txn, id)
 		logging.LogForComponent("restProxy").Debugf("Listing policies for %s", id)
 		if err != nil {
-			proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+			writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 			return
 		}
 		policy := types.PolicyV1{
@@ -321,7 +324,7 @@ func (proxy *restProxy) handleV1PolicyGetList(w http.ResponseWriter, r *http.Req
 // Migration from github.com/open-policy-agent/opa/server/server.go
 func (proxy *restProxy) handleV1PolicyPut(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	// Read request body
 	buf, err := io.ReadAll(r.Body)
@@ -331,7 +334,7 @@ func (proxy *restProxy) handleV1PolicyPut(w http.ResponseWriter, r *http.Request
 	}
 
 	// Parse Path
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
+	path, ok := routePath(r)
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -356,8 +359,12 @@ func (proxy *restProxy) handleV1PolicyPut(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if err = proxy.checkPolicyIDScope(ctx, txn, id); err != nil && !storage.IsNotFound(err) {
+		proxy.abortWithBadRequest(ctx, engine, txn, w, err)
+		return
+	}
 	if err = proxy.checkPolicyPackageScope(ctx, txn, parsedMod.Package); err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		proxy.abortWithBadRequest(ctx, engine, txn, w, err)
 		return
 	}
 
@@ -385,7 +392,7 @@ func (proxy *restProxy) handleV1PolicyPut(w http.ResponseWriter, r *http.Request
 
 	// Commit the transaction
 	if err := engine.Store.Commit(ctx, txn); err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 
@@ -397,10 +404,10 @@ func (proxy *restProxy) handleV1PolicyPut(w http.ResponseWriter, r *http.Request
 // Migration from github.com/open-policy-agent/opa/server/server.go
 func (proxy *restProxy) handleV1PolicyDelete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	// Parse Path
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(r.PathValue(constants.URLParamID), "/"))
+	path, ok := routePath(r)
 	if !ok {
 		writeBadPath(w, r.URL.Path)
 		return
@@ -416,7 +423,7 @@ func (proxy *restProxy) handleV1PolicyDelete(w http.ResponseWriter, r *http.Requ
 	// Check policy scope
 	id := strings.TrimPrefix(path.String(), "/")
 	if err = proxy.checkPolicyIDScope(ctx, txn, id); err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		proxy.abortWithBadRequest(ctx, engine, txn, w, err)
 		return
 	}
 
@@ -432,7 +439,7 @@ func (proxy *restProxy) handleV1PolicyDelete(w http.ResponseWriter, r *http.Requ
 	c := ast.NewCompiler().SetErrorLimit(1)
 	c.Compile(modules)
 	if c.Failed() {
-		proxy.abortWithBadRequest(ctx, engine, txn, w, err)
+		proxy.abortWithBadRequest(ctx, engine, txn, w, c.Errors)
 		return
 	}
 
@@ -444,7 +451,7 @@ func (proxy *restProxy) handleV1PolicyDelete(w http.ResponseWriter, r *http.Requ
 
 	// Commit the transaction
 	if err := engine.Store.Commit(ctx, txn); err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 
@@ -481,12 +488,12 @@ func writeJSON(w http.ResponseWriter, status int, x any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if _, err := w.Write(bs); err != nil {
-		logging.LogForComponent("restProxy").Fatalln("Unable to send response!")
+		logging.LogForComponent("restProxy").WithError(err).Warn("Unable to send response")
 	}
 }
 
 func (proxy *restProxy) loadModules(ctx context.Context, txn storage.Transaction) (map[string]*ast.Module, error) {
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	ids, err := engine.Store.ListPolicies(ctx, txn)
 	if err != nil {
@@ -555,11 +562,21 @@ func (proxy *restProxy) prepareV1PatchSlice(root string, ops []types.PatchV1) (r
 	return result, nil
 }
 
-func (proxy *restProxy) preparePathCheckedTransaction(ctx context.Context, rawPath string, engine *plugins.Manager, w http.ResponseWriter) (storage.Path, storage.Transaction, error) {
+// ServeMux has already decoded the route parameter. Never include the API prefix
+// or decode a second time when converting a resource ID to a storage path.
+func routePath(r *http.Request) (storage.Path, bool) {
+	id := strings.Trim(r.PathValue(constants.URLParamID), "/")
+	if id == "" {
+		return nil, false
+	}
+	return storage.ParsePath("/" + id)
+}
+
+func (proxy *restProxy) preparePathCheckedTransaction(ctx context.Context, r *http.Request, engine *plugins.Manager, w http.ResponseWriter) (storage.Path, storage.Transaction, error) {
 	// Parse Path
-	path, ok := storage.ParsePathEscaped("/" + strings.Trim(rawPath, "/"))
+	path, ok := routePath(r)
 	if !ok {
-		writeBadPath(w, rawPath)
+		writeBadPath(w, r.URL.Path)
 		return nil, nil, errors.Errorf("Error while parsing path")
 	}
 	// Start transaction
@@ -570,7 +587,7 @@ func (proxy *restProxy) preparePathCheckedTransaction(ctx context.Context, rawPa
 	}
 	// Check path scope before start
 	if err := proxy.checkPathScope(ctx, txn, path); err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		proxy.abortWithBadRequest(ctx, engine, txn, w, err)
 		return nil, nil, err
 	}
 	return path, txn, nil
@@ -584,7 +601,7 @@ func (proxy *restProxy) checkPathConflictsCommitAndRespond(ctx context.Context, 
 	}
 	// Commit the transaction
 	if err := engine.Store.Commit(ctx, txn); err != nil {
-		proxy.abortWithInternalServerError(ctx, engine, txn, w, err)
+		writeError(w, http.StatusInternalServerError, types.CodeInternal, err)
 		return
 	}
 	// Writes result
@@ -627,7 +644,7 @@ func parsePatchPathEscaped(str string) (path storage.Path, ok bool) {
 }
 
 func (proxy *restProxy) checkPolicyIDScope(ctx context.Context, txn storage.Transaction, id string) error {
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	bs, err := engine.Store.GetPolicy(ctx, txn, id)
 	if err != nil {
@@ -657,7 +674,7 @@ func (proxy *restProxy) checkPolicyPackageScope(ctx context.Context, txn storage
 }
 
 func (proxy *restProxy) checkPathScope(ctx context.Context, txn storage.Transaction, path storage.Path) error {
-	engine := (*proxy.config.Compiler).GetEngine()
+	engine := proxy.engine
 
 	names, err := bundle.ReadBundleNamesFromStore(ctx, engine.Store, txn)
 	if err != nil {
@@ -679,7 +696,7 @@ func (proxy *restProxy) checkPathScope(ctx context.Context, txn storage.Transact
 	spath := strings.Trim(path.String(), "/")
 	for name, roots := range bundleRoots {
 		for _, root := range roots {
-			if root != "" && (strings.HasPrefix(spath, root) || strings.HasPrefix(root, spath)) {
+			if root == "" || spath == "" || strings.HasPrefix(spath+"/", root+"/") || strings.HasPrefix(root+"/", spath+"/") {
 				return types.BadRequestErr(fmt.Sprintf("path %v is owned by bundle %q", spath, name))
 			}
 		}
@@ -756,15 +773,8 @@ func (proxy *restProxy) writeDenyError(ctx context.Context, w http.ResponseWrite
 	}
 }
 
-func (proxy *restProxy) writeAllow(ctx context.Context, w http.ResponseWriter, loggingInfo *decisionContext) {
+func (proxy *restProxy) writeAllow(_ context.Context, w http.ResponseWriter, loggingInfo *decisionContext) {
 	w.WriteHeader(http.StatusOK)
-
-	labels := map[string]string{
-		constants.LabelPolicyDecision: "allow",
-		constants.LabelRegoPackage:    loggingInfo.Package,
-	}
-
-	proxy.appConf.MetricsProvider.UpdateHistogramMetric(ctx, constants.InstrumentDecisionDuration, loggingInfo.Duration.Milliseconds(), labels)
 
 	logFields := log.Fields{
 		logging.LabelPath:     loggingInfo.Path,
@@ -775,7 +785,7 @@ func (proxy *restProxy) writeAllow(ctx context.Context, w http.ResponseWriter, l
 	logging.LogAccessDecision(proxy.config.AccessDecisionLogLevel, "ALLOW", "policyCompiler", logFields)
 }
 
-func (proxy *restProxy) writeDeny(ctx context.Context, w http.ResponseWriter, loggingInfo *decisionContext) {
+func (proxy *restProxy) writeDeny(_ context.Context, w http.ResponseWriter, loggingInfo *decisionContext) {
 	var reason string
 	if !loggingInfo.Authentication {
 		reason = "Unauthenticated"
@@ -784,14 +794,6 @@ func (proxy *restProxy) writeDeny(ctx context.Context, w http.ResponseWriter, lo
 		reason = "Unauthorized"
 		w.WriteHeader(http.StatusForbidden)
 	}
-
-	metricLabels := map[string]string{
-		constants.LabelPolicyDecision:       "deny",
-		constants.LabelPolicyDecisionReason: reason,
-		constants.LabelRegoPackage:          loggingInfo.Package,
-	}
-
-	proxy.appConf.MetricsProvider.UpdateHistogramMetric(ctx, constants.InstrumentDecisionDuration, loggingInfo.Duration.Milliseconds(), metricLabels)
 
 	logFields := log.Fields{
 		logging.LabelPath:     loggingInfo.Path,

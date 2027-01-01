@@ -39,34 +39,21 @@ func (ds *mongoDatastoreExecuter) Configure(appConf *configs.AppConfig, alias st
 	}
 
 	// Connect client
-	ctx, cancel := context.WithTimeout(context.TODO(), 10*time.Second)
-	defer cancel()
-
 	clientOptions := options.Client().ApplyURI(getConnectionStringForPlatform(conf.Type, conf.Connection))
 	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		return errors.Wrap(err, "MongoDatastore: Error while connecting client")
 	}
 
-	// Ping mongodb for 60 seconds every 3 seconds
-	ctx, cancel = context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 	err = pingUntilReachable(alias, func() error {
-		pingErr := client.Ping(ctx, readpref.Primary())
-
-		if pingErr != nil {
-			_ = client.Disconnect(ctx)
-			client, err = mongo.Connect(clientOptions)
-			time.Sleep(1000 * time.Millisecond)
-			return err
-		}
-		return nil
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return client.Ping(ctx, readpref.Primary())
 	})
-	// Wait for mongo to be able to fulfill query requests
 	if err != nil {
-		return errors.Wrap(err, "MongoDatastoreExecutor:")
+		_ = client.Disconnect(context.Background())
+		return errors.Wrap(err, "MongoDatastoreExecutor")
 	}
-
 	ds.client = client
 	ds.conn = conf.Connection
 	ds.appConf = appConf
@@ -98,7 +85,8 @@ func (ds *mongoDatastoreExecuter) Execute(ctx context.Context, query data.Datast
 			var filter bson.M
 			unmarshalErr := json.Unmarshal([]byte(fString), &filter)
 			if unmarshalErr != nil {
-				logging.LogForComponent("mongoDatastoreExecutor").Fatal("json.Unmarshal() ERROR:", unmarshalErr)
+				queryResults[index].err = unmarshalErr
+				return
 			}
 
 			// Execute query
@@ -145,3 +133,8 @@ func (ds *mongoDatastoreExecuter) Execute(ctx context.Context, query data.Datast
 	}
 	return decision, nil
 }
+
+func (ds *mongoDatastoreExecuter) Ready(ctx context.Context) error {
+	return ds.client.Ping(ctx, readpref.Primary())
+}
+func (ds *mongoDatastoreExecuter) Close(ctx context.Context) error { return ds.client.Disconnect(ctx) }

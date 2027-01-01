@@ -3,15 +3,18 @@ package api
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/open-policy-agent/opa/v1/plugins"
 	"github.com/pkg/errors"
 	"github.com/unbasical/kelon/configs"
 	"github.com/unbasical/kelon/pkg/api"
 	"github.com/unbasical/kelon/pkg/constants"
 	"github.com/unbasical/kelon/pkg/constants/logging"
+	"github.com/unbasical/kelon/pkg/opa"
 )
 
 type restProxy struct {
@@ -24,6 +27,7 @@ type restProxy struct {
 	server     *http.Server
 
 	metricsHandler http.Handler
+	engine         *plugins.Manager
 }
 
 // Implements api.ClientProxy by providing OPA's Data-REST-API.
@@ -54,6 +58,11 @@ func (proxy *restProxy) Configure(_ context.Context, appConf *configs.AppConfig,
 		return err
 	}
 
+	provider, ok := compiler.(opa.EngineProvider)
+	if !ok {
+		return errors.New("REST requires policy administration")
+	}
+	proxy.engine = provider.GetEngine()
 	// Configure telemetry (if set)
 	if appConf.MetricsProvider != nil {
 		if metricsHandler, handlerErr := appConf.MetricsProvider.GetHTTPMetricsHandler(); handlerErr == nil {
@@ -88,11 +97,13 @@ func (proxy *restProxy) Start() error {
 		ReadHeaderTimeout: 0,
 	}
 
-	// Start Server
+	listener, err := net.Listen("tcp", proxy.server.Addr)
+	if err != nil {
+		return err
+	}
 	go func() {
-		logging.LogForComponent("restProxy").Infof("Starting server at: http://0.0.0.0:%d%s", proxy.port, proxy.pathPrefix)
-		if err := proxy.server.ListenAndServe(); err != nil {
-			logging.LogForComponent("restProxy").Warn(err)
+		if err := proxy.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logging.LogForComponent("restProxy").WithError(err).Error("HTTP server stopped")
 		}
 	}()
 	return nil
@@ -115,15 +126,16 @@ func (proxy *restProxy) registerRoutes(ctx context.Context) error {
 	handle(http.MethodGet, constants.EndpointData, constants.EndpointData, proxy.handleV1DataGet, withHeaderExtraction(true))
 	handle(http.MethodPost, constants.EndpointData, constants.EndpointData, proxy.handleV1DataPost, withHeaderExtraction(true))
 
-	// Endpoints to update data
-	handle(http.MethodPut, endpointDataWithParams, constants.EndpointData, requireID(proxy.handleV1DataPut))
-	handle(http.MethodPatch, endpointDataWithParams, constants.EndpointData, requireID(proxy.handleV1DataPatch))
-	handle(http.MethodDelete, endpointDataWithParams, constants.EndpointData, requireID(proxy.handleV1DataDelete))
-	// Endpoint to update policies
+	if proxy.config.LocalWrites {
+		// Endpoints to update data
+		handle(http.MethodPut, endpointDataWithParams, constants.EndpointData, requireID(proxy.handleV1DataPut))
+		handle(http.MethodPatch, endpointDataWithParams, constants.EndpointData, requireID(proxy.handleV1DataPatch))
+		handle(http.MethodDelete, endpointDataWithParams, constants.EndpointData, requireID(proxy.handleV1DataDelete))
+		handle(http.MethodPut, endpointPoliciesWithParams, constants.EndpointPolicies, requireID(proxy.handleV1PolicyPut))
+		handle(http.MethodDelete, endpointPoliciesWithParams, constants.EndpointPolicies, requireID(proxy.handleV1PolicyDelete))
+	}
 	handle(http.MethodGet, constants.EndpointPolicies, constants.EndpointPolicies, proxy.handleV1PolicyGetList)
 	handle(http.MethodGet, endpointPoliciesWithParams, constants.EndpointPolicies, requireID(proxy.handleV1PolicyGet))
-	handle(http.MethodPut, endpointPoliciesWithParams, constants.EndpointPolicies, requireID(proxy.handleV1PolicyPut))
-	handle(http.MethodDelete, endpointPoliciesWithParams, constants.EndpointPolicies, requireID(proxy.handleV1PolicyDelete))
 	// Without these, ServeMux would redirect other methods on the collection to its {id...} route
 	proxy.router.Handle(strings.TrimRight(proxy.pathPrefix, "/")+constants.EndpointData, methodNotAllowed(http.MethodGet, http.MethodPost))
 	proxy.router.Handle(strings.TrimRight(proxy.pathPrefix, "/")+constants.EndpointPolicies, methodNotAllowed(http.MethodGet))
@@ -133,6 +145,15 @@ func (proxy *restProxy) registerRoutes(ctx context.Context) error {
 		logging.LogForComponent("restProxy").Infof("Registered %s endpoint", constants.EndpointMetrics)
 		proxy.router.Handle(constants.EndpointMetrics, proxy.metricsHandler)
 	}
+	proxy.router.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if proxy.config.Ready == nil || proxy.config.Ready(ctx) != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
 	proxy.router.HandleFunc(http.MethodGet+" "+constants.EndpointHealth, func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(http.StatusOK)
 		_, _ = writer.Write([]byte("{\"status\": \"healthy\"}"))
@@ -180,23 +201,10 @@ func (proxy *restProxy) Stop(deadline time.Duration) error {
 	logging.LogForComponent("restProxy").Infof("Stopping server at: http://localhost:%d%s", proxy.port, proxy.pathPrefix)
 
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
-	onShutdown := make(chan struct{})
 	defer cancel()
-
-	proxy.server.RegisterOnShutdown(func() {
-		onShutdown <- struct{}{}
-	})
-	proxy.server.SetKeepAlivesEnabled(false)
 	if err := proxy.server.Shutdown(ctx); err != nil {
-		logging.LogForComponent("restProxy").WithError(err).Error("Error while shutting down server")
-		return errors.Wrap(err, "Error while shutting down server")
+		_ = proxy.server.Close()
+		return err
 	}
-
-	select {
-	case <-onShutdown:
-		logging.LogForComponent("restProxy").Info("Server shutdown completed")
-		return nil
-	case <-ctx.Done():
-		return errors.Errorf("Server failed to shutdown before timeout!")
-	}
+	return nil
 }

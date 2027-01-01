@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	extauthz "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
-	"github.com/open-policy-agent/opa/v1/plugins"
 	"github.com/open-policy-agent/opa/v1/util"
 	"github.com/pkg/errors"
 	"github.com/unbasical/kelon/configs"
@@ -52,10 +51,6 @@ type mockCompiler struct {
 	failOnConfigure bool
 	failOnProcess   bool
 	decision        bool
-}
-
-func (c mockCompiler) GetEngine() *plugins.Manager {
-	panic("implement me")
 }
 
 func (c mockCompiler) Configure(_ *configs.AppConfig, _ *opa.PolicyCompilerConfig) error {

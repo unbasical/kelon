@@ -17,12 +17,8 @@ type PathMapper interface {
 	// Please note that Configure has to be called once before the component can be used (Otherwise Map() will return an error)!
 	Configure(appConf *configs.AppConfig) error
 
-	// Map an incoming path to a Datastore and a Package.
-	//
-	// To make the implementation more flexible, the PathMapper itself decides which type of input it needs.
-	// Therefore, an appropriate interface like request.pathMapperInput should be used to transport the needed information
-	// for path mapping.
-	Map(any) (*MapperOutput, error)
+	// Map an incoming request.
+	Map(*Input) (*MapperOutput, error)
 }
 
 // PathAmbiguousError is the Error thrown if there are more than one path mapping in the api.yaml-config that match the incoming path.
